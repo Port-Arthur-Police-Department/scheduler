@@ -710,7 +710,7 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                           {tor.status.toUpperCase()}
                         </Badge>
                         <span className="text-[10px] text-muted-foreground">
-                          {scheduledDays.length} day{scheduledDays.length !== 1 ? 's' : ''} • {tor.hours_used || 40} hrs
+                          {scheduledDays.length} day{scheduledDays.length !== 1 ? 's' : ''} • {scheduledDays.length * 10} hrs
                         </span>
                       </div>
                     </div>

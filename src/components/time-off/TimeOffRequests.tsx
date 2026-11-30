@@ -77,53 +77,72 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
           // If approved, create schedule exceptions for the date range so it reflects on the calendar/schedule
           if (status === 'approved') {
             try {
-              const startDate = parseISO(tor.start_date);
-              const endDate = parseISO(tor.end_date);
-              const days = eachDayOfInterval({ start: startDate, end: endDate });
+              // Get officer's shift type from profile or recurring schedules
+              const { data: officerProfile } = await supabase
+                .from("profiles")
+                .select("shift_type_id")
+                .eq("id", tor.officer_id)
+                .single();
 
-              for (const day of days) {
-                const dateStr = format(day, "yyyy-MM-dd");
-                const dayOfWeek = day.getDay();
+              let shiftTypeId = officerProfile?.shift_type_id;
 
-                const { data: recSchedule } = await supabase
+              if (!shiftTypeId) {
+                const { data: recSchedules } = await supabase
                   .from("recurring_schedules")
                   .select("shift_type_id")
                   .eq("officer_id", tor.officer_id)
-                  .eq("day_of_week", dayOfWeek)
-                  .maybeSingle();
+                  .limit(1);
+                if (recSchedules && recSchedules.length > 0) {
+                  shiftTypeId = recSchedules[0].shift_type_id;
+                }
+              }
 
-                // Only assign PTO on days the officer is scheduled to work (has a recurring schedule entry for that day of the week)
-                const shiftTypeId = recSchedule?.shift_type_id;
-                if (!shiftTypeId) continue;
-
-                const { data: existingEx } = await supabase
-                  .from("schedule_exceptions")
+              if (!shiftTypeId) {
+                const { data: defaultShift } = await supabase
+                  .from("shift_types")
                   .select("id")
-                  .eq("officer_id", tor.officer_id)
-                  .eq("date", dateStr)
-                  .eq("shift_type_id", shiftTypeId)
-                  .maybeSingle();
+                  .limit(1)
+                  .single();
+                shiftTypeId = defaultShift?.id;
+              }
 
-                if (existingEx) {
-                  await supabase
+              if (shiftTypeId) {
+                const startDate = parseISO(tor.start_date);
+                const endDate = parseISO(tor.end_date);
+                const days = eachDayOfInterval({ start: startDate, end: endDate });
+
+                for (const day of days) {
+                  const dateStr = format(day, "yyyy-MM-dd");
+
+                  const { data: existingEx } = await supabase
                     .from("schedule_exceptions")
-                    .update({
-                      is_off: true,
-                      reason: tor.pto_type || 'vacation',
-                      schedule_type: 'pto'
-                    })
-                    .eq("id", existingEx.id);
-                } else {
-                  await supabase
-                    .from("schedule_exceptions")
-                    .insert({
-                      officer_id: tor.officer_id,
-                      date: dateStr,
-                      shift_type_id: shiftTypeId,
-                      is_off: true,
-                      reason: tor.pto_type || 'vacation',
-                      schedule_type: 'pto'
-                    });
+                    .select("id")
+                    .eq("officer_id", tor.officer_id)
+                    .eq("date", dateStr)
+                    .eq("shift_type_id", shiftTypeId)
+                    .maybeSingle();
+
+                  if (existingEx) {
+                    await supabase
+                      .from("schedule_exceptions")
+                      .update({
+                        is_off: true,
+                        reason: tor.pto_type || 'vacation',
+                        schedule_type: 'pto'
+                      })
+                      .eq("id", existingEx.id);
+                  } else {
+                    await supabase
+                      .from("schedule_exceptions")
+                      .insert({
+                        officer_id: tor.officer_id,
+                        date: dateStr,
+                        shift_type_id: shiftTypeId,
+                        is_off: true,
+                        reason: tor.pto_type || 'vacation',
+                        schedule_type: 'pto'
+                      });
+                  }
                 }
               }
             } catch (exErr) {

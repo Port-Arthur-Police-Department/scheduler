@@ -49,6 +49,7 @@ import {
   OfficerData
 } from "@/utils/scheduleUtils";
 import { filterRecurringSchedulesByWeekOffset } from "@/utils/weekOffsetUtils";
+import { sendInAppNotification } from "@/utils/notifications";
 
 // Import view components
 import { WeeklyView } from "./WeeklyView";
@@ -222,6 +223,22 @@ const TheBook = ({
       toast.success(`Time off request ${status} successfully`);
       setReviewingPTO(null);
       setReviewNotes("");
+
+      // Send in-app notification to officer when approved or denied
+      if (status === 'approved' || status === 'denied') {
+        try {
+          const actionText = status === 'approved' ? 'approved' : 'denied';
+          await sendInAppNotification(
+            tor.officer_id,
+            `Vacation Request ${status === 'approved' ? 'Approved' : 'Denied'}`,
+            `Your vacation request (${tor.start_date} to ${tor.end_date}) has been ${actionText}.${notes ? ` Notes: ${notes}` : ''}`,
+            'pto_status',
+            requestId
+          );
+        } catch (notifErr) {
+          console.warn("Failed to send in-app notification:", notifErr);
+        }
+      }
 
       // Check shift bidding queue advancement
       if (status === 'approved' || status === 'denied') {

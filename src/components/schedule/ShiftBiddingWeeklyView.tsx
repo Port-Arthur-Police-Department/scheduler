@@ -86,32 +86,6 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
     enabled: officerIds.length > 0,
   });
 
-  // Fetch recurring schedules for all officers in queue to determine scheduled work days
-  const { data: recurringSchedulesMap = new Map() } = useQuery({
-    queryKey: ["bidding_queue_recurring_schedules", officerIds],
-    queryFn: async () => {
-      if (officerIds.length === 0) return new Map<string, number[]>();
-      const { data, error } = await supabase
-        .from("recurring_schedules")
-        .select("officer_id, day_of_week")
-        .in("officer_id", officerIds);
-
-      if (error) throw error;
-
-      // Build a map: officer_id -> Set of day_of_week values they work
-      const map = new Map<string, number[]>();
-      (data || []).forEach((rs: any) => {
-        const existing = map.get(rs.officer_id) || [];
-        if (!existing.includes(rs.day_of_week)) {
-          existing.push(rs.day_of_week);
-        }
-        map.set(rs.officer_id, existing);
-      });
-      return map;
-    },
-    enabled: officerIds.length > 0,
-  });
-
   // Selection form state for officer
   const [selectedShiftTypeId, setSelectedShiftTypeId] = useState<string>("");
   const [selectedPosition, setSelectedPosition] = useState<string>("");
@@ -668,15 +642,32 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                 // Get scheduled days that fall within the vacation request
                 const getScheduledDaysInRange = (tor: any) => {
                   if (!tor || !tor.start_date || !tor.end_date) return [];
+
                   const startDate = parseISO(tor.start_date);
                   const endDate = parseISO(tor.end_date);
                   const allDays = eachDayOfInterval({ start: startDate, end: endDate });
 
-                  // Get this officer's recurring work days (day_of_week values)
-                  const workDays = recurringSchedulesMap.get(q.officer_id) || [];
+                  // Priority 1: Get recurring days from the position they picked (if claimed)
+                  // This aligns with `positions.map((pos) => ({ ...pos, recurringDays: pos.recurring_days || [1, 2, 3, 4, 5] }))`
+                  const shiftType = q.selected_shift_type_id ? shiftTypeMap.get(q.selected_shift_type_id) : null;
+                  const positionName = q.selected_position_name || null;
+                  let workDays = [];
 
+                  if (positionName && shiftType) {
+                    const shiftPositions = allowedPositionsMap.get(shiftType.id) || [];
+                    const position = shiftPositions.find((p: any) => p.position_name === positionName);
+                    if (position && position.recurring_days) {
+                      workDays = position.recurring_days;
+                    }
+                  }
+
+                  // Priority 2: Fallback to shift's default recurring days if position not found
+                  if (workDays.length === 0 && shiftType?.recurring_days) {
+                    workDays = shiftType.recurring_days || [1, 2, 3, 4, 5]; // Default Mon-Fri if not specified on shift
+                  }
+
+                  // Priority 3: Fallback to all days if no recurring schedule data available
                   if (workDays.length === 0) {
-                    // Fallback: if no recurring schedule found, show all days in range
                     return allDays;
                   }
 

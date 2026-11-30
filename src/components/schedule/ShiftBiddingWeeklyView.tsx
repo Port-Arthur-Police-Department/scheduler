@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar, Clock, CheckCircle2, Shield, ChevronLeft, ChevronRight, CalendarDays, User, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-import { format, addDays, startOfWeek, isSameDay, parseISO } from "date-fns";
+import { format, addDays, startOfWeek, isSameDay, parseISO, eachDayOfInterval } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 
 interface ShiftBiddingWeeklyViewProps {
@@ -82,6 +82,32 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
 
       if (error) throw error;
       return data || [];
+    },
+    enabled: officerIds.length > 0,
+  });
+
+  // Fetch recurring schedules for all officers in queue to determine scheduled work days
+  const { data: recurringSchedulesMap = new Map() } = useQuery({
+    queryKey: ["bidding_queue_recurring_schedules", officerIds],
+    queryFn: async () => {
+      if (officerIds.length === 0) return new Map<string, number[]>();
+      const { data, error } = await supabase
+        .from("recurring_schedules")
+        .select("officer_id, day_of_week")
+        .in("officer_id", officerIds);
+
+      if (error) throw error;
+
+      // Build a map: officer_id -> Set of day_of_week values they work
+      const map = new Map<string, number[]>();
+      (data || []).forEach((rs: any) => {
+        const existing = map.get(rs.officer_id) || [];
+        if (!existing.includes(rs.day_of_week)) {
+          existing.push(rs.day_of_week);
+        }
+        map.set(rs.officer_id, existing);
+      });
+      return map;
     },
     enabled: officerIds.length > 0,
   });
@@ -639,8 +665,29 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                 const tor1 = officerTor.find((tr: any) => tr.reason?.includes("Block 1")) || officerTor[0];
                 const tor2 = officerTor.find((tr: any) => tr.reason?.includes("Block 2")) || officerTor.find((tr: any) => tr !== tor1 && (tr.reason?.includes("Block 2") || tr !== officerTor[0])) || officerTor[1];
 
-                const renderTorBadge = (tor: any) => {
-                  if (!tor) return <span className="text-muted-foreground text-xs italic">None requested</span>;
+                // Get scheduled days that fall within the vacation request
+                const getScheduledDaysInRange = (tor: any) => {
+                  if (!tor || !tor.start_date || !tor.end_date) return [];
+                  const startDate = parseISO(tor.start_date);
+                  const endDate = parseISO(tor.end_date);
+                  const allDays = eachDayOfInterval({ start: startDate, end: endDate });
+
+                  // Get this officer's recurring work days (day_of_week values)
+                  const workDays = recurringSchedulesMap.get(q.officer_id) || [];
+
+                  if (workDays.length === 0) {
+                    // Fallback: if no recurring schedule found, show all days in range
+                    return allDays;
+                  }
+
+                  // Only include days that match the officer's scheduled work days
+                  return allDays.filter(d => workDays.includes(d.getDay()));
+                };
+
+                const renderVacationScheduledDays = (tor: any) => {
+                  if (!tor || !tor.start_date || !tor.end_date) return <span className="text-muted-foreground text-xs italic">None requested</span>;
+
+                  const scheduledDays = getScheduledDaysInRange(tor);
                   const statusColors =
                     tor.status === 'approved' ? 'bg-green-500/10 text-green-700 border-green-500/20' :
                     tor.status === 'denied' ? 'bg-red-500/10 text-red-700 border-red-500/20' :
@@ -648,12 +695,23 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
 
                   return (
                     <div className="space-y-1">
-                      <div className="text-xs font-medium">{tor.start_date} to {tor.end_date}</div>
+                      <div className="flex flex-wrap gap-1">
+                        {scheduledDays.map(d => (
+                          <span
+                            key={d.toISOString()}
+                            className="inline-block bg-primary/10 text-primary text-[10px] font-medium px-1.5 py-0.5 rounded border border-primary/20"
+                          >
+                            {format(d, "EEE M/d")}
+                          </span>
+                        ))}
+                      </div>
                       <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusColors}`}>
+                        <Badge variant="outline" className={`text-[9px] px-1 py-0 ${statusColors}`}>
                           {tor.status.toUpperCase()}
                         </Badge>
-                        <span className="text-[11px] text-muted-foreground">({tor.hours_used || 40} hrs)</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {scheduledDays.length} day{scheduledDays.length !== 1 ? 's' : ''} • {tor.hours_used || 40} hrs
+                        </span>
                       </div>
                     </div>
                   );
@@ -687,10 +745,10 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                       )}
                     </div>
                     <div className="p-3 border-r text-xs">
-                      {renderTorBadge(tor1)}
+                      {renderVacationScheduledDays(tor1)}
                     </div>
                     <div className="p-3 text-xs">
-                      {renderTorBadge(tor2)}
+                      {renderVacationScheduledDays(tor2)}
                     </div>
                   </div>
                 );

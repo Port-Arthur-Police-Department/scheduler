@@ -241,36 +241,57 @@ const TheBook = ({
                 .eq("status", "pending");
 
               if (!remainingPending || remainingPending.length === 0) {
-                const nextTurnIndex = item.turn_index + 1;
-                const roundId = item.round_id;
+                // Check if any of their shift bidding vacation requests were denied
+                const { data: officerTors } = await supabase
+                  .from("time_off_requests")
+                  .select("status, reason")
+                  .eq("officer_id", tor.officer_id);
 
-                const { data: nextOfficer } = await supabase
-                  .from("shift_bidding_queue")
-                  .select("id")
-                  .eq("round_id", roundId)
-                  .eq("turn_index", nextTurnIndex)
-                  .single();
+                const hasDenied = officerTors?.some(t => (t.reason?.includes("shift bidding") || t.reason?.includes("Block")) && t.status === 'denied');
 
-                if (nextOfficer) {
+                if (hasDenied) {
+                  // Reset this officer's queue item to active so they can re-pick their vacation block (keeping shift/position intact)
                   await supabase
                     .from("shift_bidding_queue")
-                    .update({ status: 'active' })
-                    .eq("id", nextOfficer.id);
+                    .update({
+                      status: 'active'
+                    })
+                    .eq("id", item.id);
 
-                  await supabase
-                    .from("shift_bidding_rounds")
-                    .update({ current_turn_index: nextTurnIndex, updated_at: new Date().toISOString() })
-                    .eq("id", roundId);
-
-                  toast.success(`Bidding queue advanced to next officer!`);
-                  console.log(`✅ Bidding queue advanced to turn index ${nextTurnIndex} for round ${roundId}`);
+                  console.log(`🔄 Vacation request denied for officer ${tor.officer_id}. Resetting queue item ${item.id} to active so they can re-submit their vacation block.`);
+                  toast.info("Vacation request denied. The officer's turn has been reset to re-submit their vacation block.");
                 } else {
-                  await supabase
-                    .from("shift_bidding_rounds")
-                    .update({ status: 'completed', updated_at: new Date().toISOString() })
-                    .eq("id", roundId);
+                  const nextTurnIndex = item.turn_index + 1;
+                  const roundId = item.round_id;
 
-                  toast.success(`Shift bidding round completed!`);
+                  const { data: nextOfficer } = await supabase
+                    .from("shift_bidding_queue")
+                    .select("id")
+                    .eq("round_id", roundId)
+                    .eq("turn_index", nextTurnIndex)
+                    .single();
+
+                  if (nextOfficer) {
+                    await supabase
+                      .from("shift_bidding_queue")
+                      .update({ status: 'active' })
+                      .eq("id", nextOfficer.id);
+
+                    await supabase
+                      .from("shift_bidding_rounds")
+                      .update({ current_turn_index: nextTurnIndex, updated_at: new Date().toISOString() })
+                      .eq("id", roundId);
+
+                    toast.success(`Bidding queue advanced to next officer!`);
+                    console.log(`✅ Bidding queue advanced to turn index ${nextTurnIndex} for round ${roundId}`);
+                  } else {
+                    await supabase
+                      .from("shift_bidding_rounds")
+                      .update({ status: 'completed', updated_at: new Date().toISOString() })
+                      .eq("id", roundId);
+
+                    toast.success(`Shift bidding round completed!`);
+                  }
                 }
               }
             }

@@ -109,6 +109,21 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
   const officerRank = myQueueItem?.profiles?.rank || "";
   const officerRankLower = officerRank.toLowerCase();
 
+  // Initialize from myQueueItem if previously selected (e.g. vacation denial re-pick)
+  React.useEffect(() => {
+    if (myQueueItem) {
+      if (myQueueItem.selected_shift_type_id && !selectedShiftTypeId) {
+        setSelectedShiftTypeId(myQueueItem.selected_shift_type_id);
+      }
+      if (myQueueItem.selected_position_name && !selectedPosition) {
+        setSelectedPosition(myQueueItem.selected_position_name);
+      }
+      if (myQueueItem.selected_shift_type_id && !requestPtoDays) {
+        setRequestPtoDays(true);
+      }
+    }
+  }, [myQueueItem?.selected_shift_type_id, myQueueItem?.selected_position_name]);
+
   const filteredAllowedPositions = allowedPositions.filter(ap => {
     const isClaimedByOther = queue.some(
       q => q.selected_shift_type_id === selectedShiftTypeId &&
@@ -359,6 +374,13 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                 <Clock className="h-4 w-4 animate-spin" />
                 It is your turn in the seniority queue! Make your selection below.
               </div>
+
+              {myQueueItem?.selected_shift_type_id && (
+                <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-sm text-blue-800 dark:text-blue-300 space-y-1">
+                  <p className="font-semibold">🔒 Shift & Position Locked In</p>
+                  <p className="text-xs">Your previous shift and position selection is securely saved and locked in. Your vacation request was denied; please re-pick your vacation block dates below and re-submit.</p>
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Select Shift Type</label>

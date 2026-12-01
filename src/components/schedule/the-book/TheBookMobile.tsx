@@ -34,10 +34,32 @@ interface TheBookMobileProps {
 }
 
 const TheBookMobile = ({ userRole = 'officer', isAdminOrSupervisor = false, userCurrentShift }: TheBookMobileProps) => {
-  const [activeView, setActiveView] = useState<"weekly" | "monthly" | "force-list" | "vacation-list" | "beat-preferences">("weekly");
-  const [selectedShiftId, setSelectedShiftId] = useState<string>("");
+  const [activeView, setActiveView] = useState<"weekly" | "monthly" | "force-list" | "vacation-list" | "beat-preferences">(() => {
+    const savedView = localStorage.getItem("the-book-default-view") as any;
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      return savedView;
+    }
+    return "weekly";
+  });
+  const [selectedShiftId, setSelectedShiftId] = useState<string>(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      return savedShift;
+    }
+    return "";
+  });
   const [currentWeekStart, setCurrentWeekStart] = useState(startOfWeek(new Date(), { weekStartsOn: 0 }));
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      return isNaN(parsed.getTime()) ? new Date() : parsed;
+    }
+    return new Date();
+  });
 
   // Dialog states
   const [ptoDialogOpen, setPtoDialogOpen] = useState(false);

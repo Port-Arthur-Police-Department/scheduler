@@ -15,11 +15,12 @@ import { supabase } from "@/integrations/supabase/client";
 interface ShiftBiddingWeeklyViewProps {
   currentOfficerId?: string;
   officerDivision?: string | null;
+  onOpenMonthlyCalendar?: (shiftTypeId: string, dateStr: string) => void;
 }
 
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ currentOfficerId, officerDivision }) => {
+export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ currentOfficerId, officerDivision, onOpenMonthlyCalendar }) => {
   const { data: rounds = [], isLoading: roundsLoading } = useShiftBiddingRounds();
   const { isAdminOrSupervisor } = useUserRole(currentOfficerId);
 
@@ -108,6 +109,21 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
   const myQueueItem = queue.find(q => q.officer_id === currentOfficerId);
   const officerRank = myQueueItem?.profiles?.rank || "";
   const officerRankLower = officerRank.toLowerCase();
+
+  // Initialize from myQueueItem if previously selected (e.g. vacation denial re-pick)
+  React.useEffect(() => {
+    if (myQueueItem) {
+      if (myQueueItem.selected_shift_type_id && !selectedShiftTypeId) {
+        setSelectedShiftTypeId(myQueueItem.selected_shift_type_id);
+      }
+      if (myQueueItem.selected_position_name && !selectedPosition) {
+        setSelectedPosition(myQueueItem.selected_position_name);
+      }
+      if (myQueueItem.selected_shift_type_id && !requestPtoDays) {
+        setRequestPtoDays(true);
+      }
+    }
+  }, [myQueueItem?.selected_shift_type_id, myQueueItem?.selected_position_name]);
 
   const filteredAllowedPositions = allowedPositions.filter(ap => {
     const isClaimedByOther = queue.some(
@@ -359,6 +375,13 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                 <Clock className="h-4 w-4 animate-spin" />
                 It is your turn in the seniority queue! Make your selection below.
               </div>
+
+              {myQueueItem?.selected_shift_type_id && (
+                <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-sm text-blue-800 dark:text-blue-300 space-y-1">
+                  <p className="font-semibold">🔒 Shift & Position Locked In</p>
+                  <p className="text-xs">Your previous shift and position selection is securely saved and locked in. Your vacation request was denied; please re-pick your vacation block dates below and re-submit.</p>
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Select Shift Type</label>
@@ -684,8 +707,20 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                     tor.status === 'denied' ? 'bg-red-500/10 text-red-700 border-red-500/20' :
                     'bg-yellow-500/10 text-yellow-700 border-yellow-500/20';
 
+                  const handleClick = () => {
+                    if (isAdminOrSupervisor && onOpenMonthlyCalendar && q.selected_shift_type_id && tor.start_date) {
+                      onOpenMonthlyCalendar(q.selected_shift_type_id, tor.start_date);
+                    }
+                  };
+
                   return (
-                    <div className="space-y-1">
+                    <div
+                      onClick={isAdminOrSupervisor && q.selected_shift_type_id ? handleClick : undefined}
+                      className={`space-y-1 p-1.5 rounded transition-colors ${
+                        isAdminOrSupervisor && q.selected_shift_type_id ? 'cursor-pointer hover:bg-primary/5 hover:border-primary/20 border border-transparent group' : ''
+                      }`}
+                      title={isAdminOrSupervisor && q.selected_shift_type_id ? "Click to view on Monthly Calendar and approve/deny" : undefined}
+                    >
                       <div className="flex flex-wrap gap-1">
                         {scheduledDays.map(d => (
                           <span
@@ -696,13 +731,20 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                           </span>
                         ))}
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className={`text-[9px] px-1 py-0 ${statusColors}`}>
-                          {tor.status.toUpperCase()}
-                        </Badge>
-                        <span className="text-[10px] text-muted-foreground">
-                          {scheduledDays.length} day{scheduledDays.length !== 1 ? 's' : ''} • {scheduledDays.length * 10} hrs
-                        </span>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="outline" className={`text-[9px] px-1 py-0 ${statusColors}`}>
+                            {tor.status.toUpperCase()}
+                          </Badge>
+                          <span className="text-[10px] text-muted-foreground">
+                            {scheduledDays.length} day{scheduledDays.length !== 1 ? 's' : ''} • {scheduledDays.length * 10} hrs
+                          </span>
+                        </div>
+                        {isAdminOrSupervisor && q.selected_shift_type_id && (
+                          <span className="text-[10px] text-primary opacity-0 group-hover:opacity-100 font-medium transition-opacity">
+                            View Calendar →
+                          </span>
+                        )}
                       </div>
                     </div>
                   );

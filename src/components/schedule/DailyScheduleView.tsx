@@ -2057,6 +2057,20 @@ export const getScheduleData = async (selectedDate: Date, filterShiftId: string 
       );
     };
 
+    // Helper to check if position is a district/beat/patrol assignment
+    const isDistrictAssignment = (position: string | undefined | null): boolean => {
+      if (!position) return false;
+      const positionLower = position.toLowerCase();
+      return (
+        positionLower.includes('district') ||
+        positionLower.includes('beat') ||
+        positionLower.includes('patrol') ||
+        positionLower.includes('city-wide') ||
+        positionLower.includes('citywide') ||
+        positionLower.match(/^\d+/) !== null
+      );
+    };
+
     // SECOND: Identify special assignment officers (including those whose partnerships were just suspended)
     const specialAssignmentOfficers = processedOfficers.filter(officer => {
       // Use the imported function to check if this is a special assignment
@@ -2077,7 +2091,7 @@ export const getScheduleData = async (selectedDate: Date, filterShiftId: string 
       return false;
     }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-    // THIRD: Identify supervisors (excluding those with special assignments or partnerships)
+    // THIRD: Identify supervisors (excluding those with special assignments, partnerships, or assigned to district/beat/patrol positions)
     const supervisors = sortSupervisorsByRank(
       processedOfficers.filter(o => {
         // Skip special assignment officers
@@ -2093,11 +2107,16 @@ export const getScheduleData = async (selectedDate: Date, filterShiftId: string 
         const hasSupervisorPosition = position.includes('supervisor');
         const hasSupervisorRank = isSupervisorByRank(o.rank);
 
-        return hasSupervisorPosition || hasSupervisorRank;
+        if (!hasSupervisorPosition && !hasSupervisorRank) return false;
+
+        // If they have supervisor rank/position, but are assigned to a district/beat/patrol position, count as officer instead of supervisor
+        if (isDistrictAssignment(o.position)) return false;
+
+        return true;
       })
     );
 
-    // FOURTH: Regular officers (everyone else who's not in the above categories)
+    // FOURTH: Regular officers (everyone else who's not in the above categories, PLUS supervisors assigned to district/beat/patrol positions)
     const regularOfficers = processedOfficers.filter(o => {
       // Skip officers with full day PTO
       if (o.hasPTO && o.ptoData?.isFullShift) return false;
@@ -2108,9 +2127,16 @@ export const getScheduleData = async (selectedDate: Date, filterShiftId: string 
         (o.position && !PREDEFINED_POSITIONS.includes(o.position) && !isRidingWithPartnerPosition(o.position));
       if (isSpecialAssignment) return false;
 
-      // Skip supervisors
+      // If they are a supervisor assigned to a district/beat/patrol position, INCLUDE them in regular officers!
       const hasSupervisorPosition = position.includes('supervisor');
       const hasSupervisorRank = isSupervisorByRank(o.rank);
+      const isSupervisorAssignedToDistrict = (hasSupervisorPosition || hasSupervisorRank) && isDistrictAssignment(o.position);
+
+      if (isSupervisorAssignedToDistrict) {
+        return true;
+      }
+
+      // Skip other supervisors
       if (hasSupervisorPosition || hasSupervisorRank) return false;
 
       // CRITICAL FIX: Include active partnerships in regular officers

@@ -49,6 +49,7 @@ import {
   OfficerData
 } from "@/utils/scheduleUtils";
 import { filterRecurringSchedulesByWeekOffset } from "@/utils/weekOffsetUtils";
+import { sendInAppNotification } from "@/utils/notifications";
 
 // Import view components
 import { WeeklyView } from "./WeeklyView";
@@ -86,9 +87,31 @@ const TheBook = ({
 
   // NOW continue with desktop-only state and logic
   const [currentWeekStart, setCurrentWeekStart] = useState(startOfWeek(new Date(), { weekStartsOn: 0 }));
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [activeView, setActiveView] = useState<TheBookView>("weekly");
-  const [selectedShiftId, setSelectedShiftId] = useState<string>("");
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      return isNaN(parsed.getTime()) ? new Date() : parsed;
+    }
+    return new Date();
+  });
+  const [activeView, setActiveView] = useState<TheBookView>(() => {
+    const savedView = localStorage.getItem("the-book-default-view") as TheBookView;
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      return savedView;
+    }
+    return "weekly";
+  });
+  const [selectedShiftId, setSelectedShiftId] = useState<string>(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      return savedShift;
+    }
+    return "";
+  });
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   // SIMPLIFIED Dialog states (like mobile)
@@ -147,53 +170,72 @@ const TheBook = ({
       // If approved, create schedule exceptions for the date range so it reflects on the calendar/schedule
       if (status === 'approved') {
         try {
-          const startDate = parseISO(tor.start_date);
-          const endDate = parseISO(tor.end_date);
-          const days = eachDayOfInterval({ start: startDate, end: endDate });
+          // Get officer's shift type from profile or recurring schedules
+          const { data: officerProfile } = await supabase
+            .from("profiles")
+            .select("shift_type_id")
+            .eq("id", tor.officer_id)
+            .single();
 
-          for (const day of days) {
-            const dateStr = format(day, "yyyy-MM-dd");
-            const dayOfWeek = day.getDay();
+          let shiftTypeId = officerProfile?.shift_type_id;
 
-            const { data: recSchedule } = await supabase
+          if (!shiftTypeId) {
+            const { data: recSchedules } = await supabase
               .from("recurring_schedules")
               .select("shift_type_id")
               .eq("officer_id", tor.officer_id)
-              .eq("day_of_week", dayOfWeek)
-              .maybeSingle();
+              .limit(1);
+            if (recSchedules && recSchedules.length > 0) {
+              shiftTypeId = recSchedules[0].shift_type_id;
+            }
+          }
 
-            // Only assign PTO on days the officer is scheduled to work (has a recurring schedule entry for that day of the week)
-            const shiftTypeId = recSchedule?.shift_type_id;
-            if (!shiftTypeId) continue;
-
-            const { data: existingEx } = await supabase
-              .from("schedule_exceptions")
+          if (!shiftTypeId) {
+            const { data: defaultShift } = await supabase
+              .from("shift_types")
               .select("id")
-              .eq("officer_id", tor.officer_id)
-              .eq("date", dateStr)
-              .eq("shift_type_id", shiftTypeId)
-              .maybeSingle();
+              .limit(1)
+              .single();
+            shiftTypeId = defaultShift?.id;
+          }
 
-            if (existingEx) {
-              await supabase
+          if (shiftTypeId) {
+            const startDate = parseISO(tor.start_date);
+            const endDate = parseISO(tor.end_date);
+            const days = eachDayOfInterval({ start: startDate, end: endDate });
+
+            for (const day of days) {
+              const dateStr = format(day, "yyyy-MM-dd");
+
+              const { data: existingEx } = await supabase
                 .from("schedule_exceptions")
-                .update({
-                  is_off: true,
-                  reason: tor.pto_type || 'vacation',
-                  schedule_type: 'pto'
-                })
-                .eq("id", existingEx.id);
-            } else {
-              await supabase
-                .from("schedule_exceptions")
-                .insert({
-                  officer_id: tor.officer_id,
-                  date: dateStr,
-                  shift_type_id: shiftTypeId,
-                  is_off: true,
-                  reason: tor.pto_type || 'vacation',
-                  schedule_type: 'pto'
-                });
+                .select("id")
+                .eq("officer_id", tor.officer_id)
+                .eq("date", dateStr)
+                .eq("shift_type_id", shiftTypeId)
+                .maybeSingle();
+
+              if (existingEx) {
+                await supabase
+                  .from("schedule_exceptions")
+                  .update({
+                    is_off: true,
+                    reason: tor.pto_type || 'vacation',
+                    schedule_type: 'pto'
+                  })
+                  .eq("id", existingEx.id);
+              } else {
+                await supabase
+                  .from("schedule_exceptions")
+                  .insert({
+                    officer_id: tor.officer_id,
+                    date: dateStr,
+                    shift_type_id: shiftTypeId,
+                    is_off: true,
+                    reason: tor.pto_type || 'vacation',
+                    schedule_type: 'pto'
+                  });
+              }
             }
           }
         } catch (exErr) {
@@ -223,6 +265,22 @@ const TheBook = ({
       setReviewingPTO(null);
       setReviewNotes("");
 
+      // Send in-app notification to officer when approved or denied
+      if (status === 'approved' || status === 'denied') {
+        try {
+          const actionText = status === 'approved' ? 'approved' : 'denied';
+          await sendInAppNotification(
+            tor.officer_id,
+            `Vacation Request ${status === 'approved' ? 'Approved' : 'Denied'}`,
+            `Your vacation request (${tor.start_date} to ${tor.end_date}) has been ${actionText}.${notes ? ` Notes: ${notes}` : ''}`,
+            'pto_status',
+            requestId
+          );
+        } catch (notifErr) {
+          console.warn("Failed to send in-app notification:", notifErr);
+        }
+      }
+
       // Check shift bidding queue advancement
       if (status === 'approved' || status === 'denied') {
         const { data: queueItems } = await supabase
@@ -241,36 +299,57 @@ const TheBook = ({
                 .eq("status", "pending");
 
               if (!remainingPending || remainingPending.length === 0) {
-                const nextTurnIndex = item.turn_index + 1;
-                const roundId = item.round_id;
+                // Check if any of their shift bidding vacation requests were denied
+                const { data: officerTors } = await supabase
+                  .from("time_off_requests")
+                  .select("status, reason")
+                  .eq("officer_id", tor.officer_id);
 
-                const { data: nextOfficer } = await supabase
-                  .from("shift_bidding_queue")
-                  .select("id")
-                  .eq("round_id", roundId)
-                  .eq("turn_index", nextTurnIndex)
-                  .single();
+                const hasDenied = officerTors?.some(t => (t.reason?.includes("shift bidding") || t.reason?.includes("Block")) && t.status === 'denied');
 
-                if (nextOfficer) {
+                if (hasDenied) {
+                  // Reset this officer's queue item to active so they can re-pick their vacation block (keeping shift/position intact)
                   await supabase
                     .from("shift_bidding_queue")
-                    .update({ status: 'active' })
-                    .eq("id", nextOfficer.id);
+                    .update({
+                      status: 'active'
+                    })
+                    .eq("id", item.id);
 
-                  await supabase
-                    .from("shift_bidding_rounds")
-                    .update({ current_turn_index: nextTurnIndex, updated_at: new Date().toISOString() })
-                    .eq("id", roundId);
-
-                  toast.success(`Bidding queue advanced to next officer!`);
-                  console.log(`✅ Bidding queue advanced to turn index ${nextTurnIndex} for round ${roundId}`);
+                  console.log(`🔄 Vacation request denied for officer ${tor.officer_id}. Resetting queue item ${item.id} to active so they can re-submit their vacation block.`);
+                  toast.info("Vacation request denied. The officer's turn has been reset to re-submit their vacation block.");
                 } else {
-                  await supabase
-                    .from("shift_bidding_rounds")
-                    .update({ status: 'completed', updated_at: new Date().toISOString() })
-                    .eq("id", roundId);
+                  const nextTurnIndex = item.turn_index + 1;
+                  const roundId = item.round_id;
 
-                  toast.success(`Shift bidding round completed!`);
+                  const { data: nextOfficer } = await supabase
+                    .from("shift_bidding_queue")
+                    .select("id")
+                    .eq("round_id", roundId)
+                    .eq("turn_index", nextTurnIndex)
+                    .single();
+
+                  if (nextOfficer) {
+                    await supabase
+                      .from("shift_bidding_queue")
+                      .update({ status: 'active' })
+                      .eq("id", nextOfficer.id);
+
+                    await supabase
+                      .from("shift_bidding_rounds")
+                      .update({ current_turn_index: nextTurnIndex, updated_at: new Date().toISOString() })
+                      .eq("id", roundId);
+
+                    toast.success(`Bidding queue advanced to next officer!`);
+                    console.log(`✅ Bidding queue advanced to turn index ${nextTurnIndex} for round ${roundId}`);
+                  } else {
+                    await supabase
+                      .from("shift_bidding_rounds")
+                      .update({ status: 'completed', updated_at: new Date().toISOString() })
+                      .eq("id", roundId);
+
+                    toast.success(`Shift bidding round completed!`);
+                  }
                 }
               }
             }

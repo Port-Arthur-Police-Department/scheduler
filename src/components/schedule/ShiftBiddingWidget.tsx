@@ -100,6 +100,21 @@ export const ShiftBiddingWidget = ({ currentOfficerId, officerDivision }: ShiftB
   const officerRank = myQueueItem?.profiles?.rank || "";
   const officerRankLower = officerRank.toLowerCase();
 
+  // Initialize from myQueueItem if previously selected (e.g. vacation denial re-pick)
+  useEffect(() => {
+    if (myQueueItem) {
+      if (myQueueItem.selected_shift_type_id && !selectedShiftTypeId) {
+        setSelectedShiftTypeId(myQueueItem.selected_shift_type_id);
+      }
+      if (myQueueItem.selected_position_name && !selectedPosition) {
+        setSelectedPosition(myQueueItem.selected_position_name);
+      }
+      if (myQueueItem.selected_shift_type_id && !requestPtoDays) {
+        setRequestPtoDays(true);
+      }
+    }
+  }, [myQueueItem?.selected_shift_type_id, myQueueItem?.selected_position_name]);
+
   // Filter allowed positions based on rank restriction and whether already claimed by another officer
   const filteredAllowedPositions = allowedPositions.filter(ap => {
     const isClaimedByOther = queue.some(

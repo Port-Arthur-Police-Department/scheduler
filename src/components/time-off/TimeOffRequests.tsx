@@ -107,12 +107,29 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
               }
 
               if (shiftTypeId) {
+                // Fetch officer's recurring schedules to determine which days of the week they work
+                const { data: recurringSchedules } = await supabase
+                  .from("recurring_schedules")
+                  .select("day_of_week, shift_type_id")
+                  .eq("officer_id", tor.officer_id)
+                  .or(`end_date.is.null,end_date.gte.${tor.start_date}`);
+
                 const startDate = parseISO(tor.start_date);
                 const endDate = parseISO(tor.end_date);
                 const days = eachDayOfInterval({ start: startDate, end: endDate });
 
                 for (const day of days) {
+                  const dayOfWeek = day.getDay();
                   const dateStr = format(day, "yyyy-MM-dd");
+
+                  // Check if officer has a recurring schedule on this day of the week
+                  const hasSchedule = recurringSchedules && recurringSchedules.length > 0
+                    ? recurringSchedules.some(s => s.day_of_week === dayOfWeek)
+                    : true; // fallback if no recurring schedule found
+
+                  if (!hasSchedule) {
+                    continue; // Skip days where officer is not scheduled to work
+                  }
 
                   const { data: existingEx } = await supabase
                     .from("schedule_exceptions")

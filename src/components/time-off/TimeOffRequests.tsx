@@ -107,12 +107,33 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
               }
 
               if (shiftTypeId) {
-                // Fetch officer's recurring schedules to determine which days of the week they work
+                // Fetch officer's recurring schedules or shift type recurring days
                 const { data: recurringSchedules } = await supabase
                   .from("recurring_schedules")
                   .select("day_of_week, shift_type_id")
                   .eq("officer_id", tor.officer_id)
                   .or(`end_date.is.null,end_date.gte.${tor.start_date}`);
+
+                let workDays: number[] = [];
+                if (recurringSchedules && recurringSchedules.length > 0) {
+                  workDays = recurringSchedules.map(s => s.day_of_week);
+                } else {
+                  const { data: shiftPos } = await supabase
+                    .from("shift_type_allowed_positions")
+                    .select("recurring_days")
+                    .eq("shift_type_id", shiftTypeId);
+
+                  if (shiftPos && shiftPos.length > 0) {
+                    for (const sp of shiftPos) {
+                      if (sp.recurring_days && Array.isArray(sp.recurring_days)) {
+                        workDays = Array.from(new Set([...workDays, ...sp.recurring_days]));
+                      }
+                    }
+                  }
+                  if (workDays.length === 0) {
+                    workDays = [1, 2, 3, 4, 5]; // Default Mon-Fri
+                  }
+                }
 
                 const startDate = parseISO(tor.start_date);
                 const endDate = parseISO(tor.end_date);
@@ -122,13 +143,9 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
                   const dayOfWeek = day.getDay();
                   const dateStr = format(day, "yyyy-MM-dd");
 
-                  // Check if officer has a recurring schedule on this day of the week
-                  const hasSchedule = recurringSchedules && recurringSchedules.length > 0
-                    ? recurringSchedules.some(s => s.day_of_week === dayOfWeek)
-                    : true; // fallback if no recurring schedule found
-
-                  if (!hasSchedule) {
-                    continue; // Skip days where officer is not scheduled to work
+                  // Only include days that match the officer's scheduled working days
+                  if (!workDays.includes(dayOfWeek)) {
+                    continue; // Skip non-working days (weekends or off days)
                   }
 
                   const { data: existingEx } = await supabase

@@ -439,18 +439,6 @@ export const useShiftBiddingMutations = () => {
         console.log(`Found ${existingSchedules.length} existing schedule(s) for officer ${queueItem.officer_id} on shift ${shiftTypeId}`);
       }
 
-      // Delete any duplicate or conflicting recurring schedules for this officer + shift type
-      // This avoids the unique constraint error when inserting new schedules
-      const { error: deleteOldError } = await supabase
-        .from("recurring_schedules")
-        .delete()
-        .eq("officer_id", queueItem.officer_id)
-        .eq("shift_type_id", shiftTypeId);
-
-      if (deleteOldError) {
-        console.error("Error deleting old recurring schedules:", deleteOldError);
-      }
-
       // Check if officer has a default assignment set in their profile for this start date
       const { data: defaultAssignments } = await supabase
         .from("officer_default_assignments")
@@ -462,7 +450,7 @@ export const useShiftBiddingMutations = () => {
         .limit(1);
 
       const activeDefaultAssignment = defaultAssignments && defaultAssignments.length > 0 ? defaultAssignments[0] : null;
-      const defaultPositionName = activeDefaultAssignment ? activeDefaultAssignment.position_name : null;
+      const defaultPositionName = activeDefaultAssignment ? activeDefaultAssignment.position_name : positionName;
       const defaultUnitNumber = activeDefaultAssignment ? activeDefaultAssignment.unit_number : null;
 
       const scheduleRecords = recurringDays.map((dayOfWeek: number) => ({
@@ -476,9 +464,10 @@ export const useShiftBiddingMutations = () => {
         week_offset: null, // Every week
       }));
 
+      // Upsert recurring schedules to avoid duplicate key violations (error 23505) and update in place
       const { error: scheduleInsertError } = await supabase
         .from("recurring_schedules")
-        .insert(scheduleRecords);
+        .upsert(scheduleRecords, { onConflict: 'officer_id,shift_type_id,day_of_week' });
 
       if (scheduleInsertError) {
         console.error("❌ Error inserting recurring schedules from shift bidding:", scheduleInsertError);

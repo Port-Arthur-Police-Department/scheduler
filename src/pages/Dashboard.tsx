@@ -845,6 +845,12 @@ const Dashboard = ({ isMobile, initialTab = "home" }: DashboardProps) => {
             <ShiftBiddingWeeklyView
               currentOfficerId={user?.id}
               officerDivision={profile?.division}
+              onOpenMonthlyCalendar={(shiftTypeId, dateStr) => {
+                if (shiftTypeId) localStorage.setItem("the-book-default-shift", shiftTypeId);
+                if (dateStr) localStorage.setItem("the-book-default-date", dateStr);
+                localStorage.setItem("the-book-default-view", "monthly");
+                setActiveTab("schedule");
+              }}
             />
             <UpcomingEventsDashboard
               userRole={primaryRole as 'officer' | 'supervisor' | 'admin'}

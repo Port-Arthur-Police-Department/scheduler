@@ -59,35 +59,59 @@ export const isOfficerForSortingPPO = (officer: OfficerForSorting): boolean => {
 
 export const isSpecialAssignment = (position: string | undefined): boolean => {
   if (!position) return false;
-  
+
   const positionLower = position.toLowerCase();
   return positionLower.includes('other') ||
          !PREDEFINED_POSITIONS.includes(position);
 };
 
+export const isDistrictAssignment = (position: string | undefined): boolean => {
+  if (!position) return false;
+  const positionLower = position.toLowerCase();
+  return (
+    positionLower.includes('district') ||
+    positionLower.includes('beat') ||
+    positionLower.includes('patrol') ||
+    positionLower.includes('city-wide') ||
+    positionLower.includes('citywide') ||
+    positionLower.match(/^\d+/) !== null
+  );
+};
+
 export const calculateStaffingCounts = (categorizedOfficers: any) => {
   if (!categorizedOfficers) return { supervisorCount: 0, officerCount: 0 };
-  
-  // Count supervisors EXCLUDING those on special assignments AND PTO
+
+  // Count supervisors EXCLUDING those on special assignments, PTO, or assigned to district/beat/patrol positions
   const supervisorCount = categorizedOfficers.supervisors?.filter((officer: any) => {
     const position = officer.shiftInfo?.position;
     const hasPTO = officer.shiftInfo?.hasPTO;
     const isOff = officer.shiftInfo?.isOff;
-    
-    // Don't count if: on PTO, is off duty, or on special assignment
-    return !hasPTO && !isOff && !isSpecialAssignment(position);
+
+    // Don't count if: on PTO, is off duty, on special assignment, or in district assignment
+    return !hasPTO && !isOff && !isSpecialAssignment(position) && !isDistrictAssignment(position);
   }).length || 0;
 
-  // Count officers EXCLUDING those on special assignments, PTO, and PPOs
-  const officerCount = categorizedOfficers.officers?.filter((officer: any) => {
+  // Count regular officers EXCLUDING those on special assignments, PTO, and PPOs
+  const regularOfficerCount = categorizedOfficers.officers?.filter((officer: any) => {
     const position = officer.shiftInfo?.position;
     const hasPTO = officer.shiftInfo?.hasPTO;
     const isOff = officer.shiftInfo?.isOff;
     const isPPO = officer.rank?.toLowerCase() === 'probationary';
-    
+
     // Don't count if: on PTO, is off duty, on special assignment, or is PPO
     return !hasPTO && !isOff && !isSpecialAssignment(position) && !isPPO;
   }).length || 0;
+
+  // Include supervisors assigned to district/beat/patrol positions in officer count
+  const supervisorsInDistrict = categorizedOfficers.supervisors?.filter((officer: any) => {
+    const position = officer.shiftInfo?.position;
+    const hasPTO = officer.shiftInfo?.hasPTO;
+    const isOff = officer.shiftInfo?.isOff;
+
+    return !hasPTO && !isOff && !isSpecialAssignment(position) && isDistrictAssignment(position);
+  }).length || 0;
+
+  const officerCount = regularOfficerCount + supervisorsInDistrict;
 
   return { supervisorCount, officerCount };
 };

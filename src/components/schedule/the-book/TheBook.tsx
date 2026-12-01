@@ -87,9 +87,31 @@ const TheBook = ({
 
   // NOW continue with desktop-only state and logic
   const [currentWeekStart, setCurrentWeekStart] = useState(startOfWeek(new Date(), { weekStartsOn: 0 }));
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [activeView, setActiveView] = useState<TheBookView>("weekly");
-  const [selectedShiftId, setSelectedShiftId] = useState<string>("");
+  const [currentMonth, setCurrentMonth] = useState(() => {
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      return isNaN(parsed.getTime()) ? new Date() : parsed;
+    }
+    return new Date();
+  });
+  const [activeView, setActiveView] = useState<TheBookView>(() => {
+    const savedView = localStorage.getItem("the-book-default-view") as TheBookView;
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      return savedView;
+    }
+    return "weekly";
+  });
+  const [selectedShiftId, setSelectedShiftId] = useState<string>(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      return savedShift;
+    }
+    return "";
+  });
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   // SIMPLIFIED Dialog states (like mobile)

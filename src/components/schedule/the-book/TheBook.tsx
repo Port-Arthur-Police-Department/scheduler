@@ -112,6 +112,29 @@ const TheBook = ({
     }
     return "";
   });
+
+  // Check localStorage on mount / tab activation to handle deep-linking from Dashboard
+  useEffect(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      setSelectedShiftId(savedShift);
+    }
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      if (!isNaN(parsed.getTime())) {
+        setCurrentMonth(parsed);
+        setCurrentWeekStart(startOfWeek(parsed, { weekStartsOn: 0 }));
+      }
+    }
+    const savedView = localStorage.getItem("the-book-default-view");
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      setActiveView(savedView as TheBookView);
+    }
+  }, []);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   // SIMPLIFIED Dialog states (like mobile)

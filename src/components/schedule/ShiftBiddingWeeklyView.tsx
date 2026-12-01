@@ -708,18 +708,19 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                     'bg-yellow-500/10 text-yellow-700 border-yellow-500/20';
 
                   const handleClick = () => {
-                    if (isAdminOrSupervisor && onOpenMonthlyCalendar && q.selected_shift_type_id && tor.start_date) {
-                      onOpenMonthlyCalendar(q.selected_shift_type_id, tor.start_date);
+                    const shiftId = q.selected_shift_type_id || shiftTypes[0]?.id;
+                    if (isAdminOrSupervisor && onOpenMonthlyCalendar && shiftId && tor.start_date) {
+                      onOpenMonthlyCalendar(shiftId, tor.start_date);
                     }
                   };
 
                   return (
                     <div
-                      onClick={isAdminOrSupervisor && q.selected_shift_type_id ? handleClick : undefined}
+                      onClick={isAdminOrSupervisor && tor.start_date ? handleClick : undefined}
                       className={`space-y-1 p-1.5 rounded transition-colors ${
-                        isAdminOrSupervisor && q.selected_shift_type_id ? 'cursor-pointer hover:bg-primary/5 hover:border-primary/20 border border-transparent group' : ''
+                        isAdminOrSupervisor && tor.start_date ? 'cursor-pointer hover:bg-primary/5 hover:border-primary/20 border border-transparent group' : ''
                       }`}
-                      title={isAdminOrSupervisor && q.selected_shift_type_id ? "Click to view on Monthly Calendar and approve/deny" : undefined}
+                      title={isAdminOrSupervisor && tor.start_date ? "Click to view on Monthly Calendar and approve/deny" : undefined}
                     >
                       <div className="flex flex-wrap gap-1">
                         {scheduledDays.map(d => (

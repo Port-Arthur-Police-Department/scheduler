@@ -883,7 +883,7 @@ const TheBook = ({
               shiftInfo: {
                 scheduleId: exception.id,
                 scheduleType: "exception",
-                position: exception.position_name,
+                position: exception.position_name || getDefaultAssignmentForDay(officerId, dayOfWeek, dateStr)?.position_name || null,
                 unitNumber: exception.unit_number,
                 isOff: exception.is_off || false,
                 hasPTO: exception.is_off && !!exception.reason,
@@ -937,7 +937,7 @@ const TheBook = ({
               shiftInfo: {
                 scheduleId: recurring.id,
                 scheduleType: "recurring",
-                position: recurring.position_name,
+                position: recurring.position_name || getDefaultAssignmentForDay(officerId, dayOfWeek, dateStr)?.position_name || null,
                 unitNumber: recurring.unit_number,
                 isOff: false,
                 hasPTO: false,

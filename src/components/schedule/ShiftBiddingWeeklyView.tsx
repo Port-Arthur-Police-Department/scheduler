@@ -98,10 +98,25 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
   const [ptoStartDate2, setPtoStartDate2] = useState<string>("");
   const [ptoEndDate2, setPtoEndDate2] = useState<string>("");
 
-  // Supervisor override form state
+  // Supervisor selection form state
   const [overrideOfficerId, setOverrideOfficerId] = useState<string>("");
   const [overrideShiftTypeId, setOverrideShiftTypeId] = useState<string>("");
   const [overridePosition, setOverridePosition] = useState<string>("");
+  const [overrideRequestPtoDays, setOverrideRequestPtoDays] = useState<boolean>(false);
+  const [overridePtoStartDate1, setOverridePtoStartDate1] = useState<string>("");
+  const [overridePtoEndDate1, setOverridePtoEndDate1] = useState<string>("");
+  const [overridePtoStartDate2, setOverridePtoStartDate2] = useState<string>("");
+  const [overridePtoEndDate2, setOverridePtoEndDate2] = useState<string>("");
+
+  React.useEffect(() => {
+    if (activeRound?.year && overrideRequestPtoDays) {
+      const year = activeRound.year;
+      if (!overridePtoStartDate1) setOverridePtoStartDate1(`${year}-01-01`);
+      if (!overridePtoEndDate1) setOverridePtoEndDate1(`${year}-01-05`);
+      if (!overridePtoStartDate2) setOverridePtoStartDate2(`${year}-02-01`);
+      if (!overridePtoEndDate2) setOverridePtoEndDate2(`${year}-02-05`);
+    }
+  }, [activeRound?.year, overrideRequestPtoDays]);
 
   const { data: allowedPositions = [] } = useShiftTypeAllowedPositions(selectedShiftTypeId);
   const { data: overrideAllowedPositions = [] } = useShiftTypeAllowedPositions(overrideShiftTypeId);
@@ -209,6 +224,10 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
       toast.error("Please select a position");
       return;
     }
+    if (overrideRequestPtoDays && ((!overridePtoStartDate1 || !overridePtoEndDate1) && (!overridePtoStartDate2 || !overridePtoEndDate2))) {
+      toast.error("Please provide at least one 4-day PTO work week block");
+      return;
+    }
 
     const isCurrentTurn = selectedOverrideQueueItem.status === 'active';
     const nextTurnIndex = isCurrentTurn ? activeRound.current_turn_index + 1 : activeRound.current_turn_index;
@@ -220,11 +239,21 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
       positionName: overridePosition,
       nextTurnIndex,
       isOverride: true,
+      requestPtoDays: overrideRequestPtoDays,
+      ptoStartDate1: overridePtoStartDate1,
+      ptoEndDate1: overridePtoEndDate1,
+      ptoStartDate2: overridePtoStartDate2,
+      ptoEndDate2: overridePtoEndDate2,
     }, {
       onSuccess: () => {
         setOverrideShiftTypeId("");
         setOverridePosition("");
-        toast.success(`Supervisor override successful for ${selectedOverrideQueueItem.profiles?.full_name}`);
+        setOverrideRequestPtoDays(false);
+        setOverridePtoStartDate1("");
+        setOverridePtoEndDate1("");
+        setOverridePtoStartDate2("");
+        setOverridePtoEndDate2("");
+        toast.success(`Supervisor selection & vacation pick successful for ${selectedOverrideQueueItem.profiles?.full_name}`);
       }
     });
   };
@@ -282,228 +311,173 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
         <CardContent className="space-y-4">
           {/* Supervisor Panel if Admin/Supervisor */}
           {isAdminOrSupervisor && (
-            <div className="p-4 bg-amber-500/10 border-2 border-amber-500/30 rounded-lg space-y-3">
+            <div className="p-4 bg-amber-500/10 border-2 border-amber-500/30 rounded-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-400 text-sm">
                   <Shield className="h-4 w-4" />
-                  Supervisor / Admin Override & Selection Panel
+                  Supervisor / Admin Shift & Vacation Selection Panel
                 </div>
                 <Badge variant="outline" className="bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/30 text-xs">
                   Supervisor Mode
                 </Badge>
               </div>
-              <form onSubmit={handleSupervisorOverrideSubmit} className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2">
-                <Select
-                  value={overrideOfficerId || currentlyActiveQueueItem?.officer_id || ""}
-                  onValueChange={(val) => {
-                    setOverrideOfficerId(val);
-                    setOverrideShiftTypeId("");
-                    setOverridePosition("");
-                  }}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select officer from queue..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {queue.map(q => (
-                      <SelectItem key={q.id} value={q.officer_id} className="text-xs">
-                        #{q.turn_index + 1} — {q.profiles?.full_name || "Officer"} {q.status === 'active' ? '⭐ [Active]' : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <form onSubmit={handleSupervisorOverrideSubmit} className="space-y-4 pt-2">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium">Select Officer from Queue</label>
+                    <Select
+                      value={overrideOfficerId || currentlyActiveQueueItem?.officer_id || ""}
+                      onValueChange={(val) => {
+                        setOverrideOfficerId(val);
+                        setOverrideShiftTypeId("");
+                        setOverridePosition("");
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Select officer from queue..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {queue.map(q => (
+                          <SelectItem key={q.id} value={q.officer_id} className="text-xs">
+                            #{q.turn_index + 1} — {q.profiles?.full_name || "Officer"} {q.status === 'active' ? '⭐ [Active]' : q.status === 'completed' ? '✓ [Completed]' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-                <Select
-                  value={overrideShiftTypeId}
-                  onValueChange={(val) => {
-                    setOverrideShiftTypeId(val);
-                    setOverridePosition("");
-                  }}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Choose shift type..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {shiftTypes.map(st => (
-                      <SelectItem key={st.id} value={st.id} className="text-xs">
-                        {st.name} ({st.start_time} - {st.end_time})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium">Select Shift Type</label>
+                    <Select
+                      value={overrideShiftTypeId}
+                      onValueChange={(val) => {
+                        setOverrideShiftTypeId(val);
+                        setOverridePosition("");
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Choose shift type..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {shiftTypes.map(st => (
+                          <SelectItem key={st.id} value={st.id} className="text-xs">
+                            {st.name} ({st.start_time} - {st.end_time})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-                <Select
-                  value={overridePosition}
-                  onValueChange={setOverridePosition}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Choose position..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {filteredOverrideAllowedPositions.map(ap => (
-                      <SelectItem key={ap.id} value={ap.position_name} className="text-xs">
-                        {ap.position_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium">Select Position / Assignment</label>
+                    <Select
+                      value={overridePosition}
+                      onValueChange={setOverridePosition}
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue placeholder="Choose position..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {filteredOverrideAllowedPositions.map(ap => (
+                          <SelectItem key={ap.id} value={ap.position_name} className="text-xs">
+                            {ap.position_name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Optional Two-Week Vacation Pick (Two 4-day work week blocks) */}
+                <div className="pt-2 border-t space-y-3">
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="checkbox"
+                      id="override-request-pto-checkbox"
+                      checked={overrideRequestPtoDays}
+                      onChange={(e) => setOverrideRequestPtoDays(e.target.checked)}
+                      className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <label htmlFor="override-request-pto-checkbox" className="text-xs font-medium text-foreground cursor-pointer">
+                      Choose two 4-day work week vacation blocks (8 days total) for this officer
+                    </label>
+                  </div>
+
+                  {overrideRequestPtoDays && (
+                    <div className="p-3 bg-amber-500/5 rounded-lg border border-amber-500/20 space-y-3">
+                      <p className="text-[11px] text-muted-foreground">
+                        This will submit two separate 4-day vacation blocks (40 hours each, 80 hours total) on behalf of the officer for supervisor approval.
+                      </p>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {/* Block 1 */}
+                        <div className="space-y-1.5 p-2 bg-background rounded border">
+                          <label className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Vacation Block 1 (4 Days)</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-muted-foreground">Start Date</label>
+                              <input
+                                type="date"
+                                value={overridePtoStartDate1}
+                                onChange={(e) => setOverridePtoStartDate1(e.target.value)}
+                                className="w-full h-7 rounded-md border border-input bg-background px-2 py-0.5 text-xs text-foreground shadow-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-muted-foreground">End Date</label>
+                              <input
+                                type="date"
+                                value={overridePtoEndDate1}
+                                onChange={(e) => setOverridePtoEndDate1(e.target.value)}
+                                className="w-full h-7 rounded-md border border-input bg-background px-2 py-0.5 text-xs text-foreground shadow-sm"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Block 2 */}
+                        <div className="space-y-1.5 p-2 bg-background rounded border">
+                          <label className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">Vacation Block 2 (4 Days)</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-muted-foreground">Start Date</label>
+                              <input
+                                type="date"
+                                value={overridePtoStartDate2}
+                                onChange={(e) => setOverridePtoStartDate2(e.target.value)}
+                                className="w-full h-7 rounded-md border border-input bg-background px-2 py-0.5 text-xs text-foreground shadow-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10px] text-muted-foreground">End Date</label>
+                              <input
+                                type="date"
+                                value={overridePtoEndDate2}
+                                onChange={(e) => setOverridePtoEndDate2(e.target.value)}
+                                className="w-full h-7 rounded-md border border-input bg-background px-2 py-0.5 text-xs text-foreground shadow-sm"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <Button
                   type="submit"
                   size="sm"
-                  className="bg-amber-600 hover:bg-amber-700 text-white h-9 text-xs"
+                  className="w-full bg-amber-600 hover:bg-amber-700 text-white h-9 text-xs font-semibold"
                   disabled={submitSelection.isPending || !overrideShiftTypeId || !overridePosition || !selectedOverrideQueueItem}
                 >
-                  Override & Submit
+                  Confirm & Submit Shift & Vacation Pick for Officer
                 </Button>
               </form>
             </div>
           )}
 
-          {/* Officer Turn Form */}
-          {isCompleted ? (
-            <div className="p-4 bg-muted/40 rounded-lg border space-y-2 text-center">
-              <CheckCircle2 className="h-8 w-8 text-green-600 mx-auto" />
-              <h3 className="font-semibold text-foreground">Shift Selection Confirmed</h3>
-              <p className="text-sm text-muted-foreground">
-                You successfully selected your shift for {activeRound.year}. Your recurring schedule is active.
-              </p>
-            </div>
-          ) : isMyTurn ? (
-            <form onSubmit={handleSubmitSelection} className="space-y-4 p-4 bg-card rounded-lg border shadow-sm border-primary/50">
-              <div className="flex items-center gap-2 text-primary font-semibold text-sm">
-                <Clock className="h-4 w-4 animate-spin" />
-                It is your turn in the seniority queue! Make your selection below.
-              </div>
-
-              {myQueueItem?.selected_shift_type_id && (
-                <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-sm text-blue-800 dark:text-blue-300 space-y-1">
-                  <p className="font-semibold">🔒 Shift & Position Locked In</p>
-                  <p className="text-xs">Your previous shift and position selection is securely saved and locked in. Your vacation request was denied; please re-pick your vacation block dates below and re-submit.</p>
-                </div>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Select Shift Type</label>
-                  <Select
-                    value={selectedShiftTypeId}
-                    onValueChange={(val) => {
-                      setSelectedShiftTypeId(val);
-                      setSelectedPosition("");
-                    }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose shift type..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {shiftTypes.map(st => (
-                        <SelectItem key={st.id} value={st.id}>
-                          {st.name} ({st.start_time} - {st.end_time})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Select Position / Assignment</label>
-                  <Select
-                    value={selectedPosition}
-                    onValueChange={setSelectedPosition}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Choose allowed position for your rank..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {filteredAllowedPositions.map(ap => (
-                        <SelectItem key={ap.id} value={ap.position_name}>
-                          {ap.position_name} {ap.allowed_rank && ap.allowed_rank !== 'Any' ? `(${ap.allowed_rank})` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {/* Optional PTO Request (Two 4-day work week blocks) */}
-              <div className="pt-2 border-t space-y-3">
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="request-pto-checkbox-weekly"
-                    checked={requestPtoDays}
-                    onChange={(e) => setRequestPtoDays(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                  />
-                  <label htmlFor="request-pto-checkbox-weekly" className="text-sm font-medium text-foreground cursor-pointer">
-                    Request two 4-day work week PTO blocks (8 days total) with this shift selection
-                  </label>
-                </div>
-
-                {requestPtoDays && (
-                  <div className="p-3 bg-muted/30 rounded-lg border space-y-4">
-                    <p className="text-xs text-muted-foreground">
-                      This will submit two separate pending PTO requests (4 days / 40 hours each, 8 days / 80 hours total) to <b>The Book</b> for supervisor review and approval.
-                    </p>
-
-                    {/* Block 1 */}
-                    <div className="space-y-1.5 p-2 bg-background rounded border">
-                      <label className="text-xs font-semibold text-primary">Work Week Block 1 (4 Days)</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-muted-foreground">Start Date</label>
-                          <input
-                            type="date"
-                            value={ptoStartDate1}
-                            onChange={(e) => setPtoStartDate1(e.target.value)}
-                            className="w-full h-8 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground shadow-sm"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-muted-foreground">End Date</label>
-                          <input
-                            type="date"
-                            value={ptoEndDate1}
-                            onChange={(e) => setPtoEndDate1(e.target.value)}
-                            className="w-full h-8 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground shadow-sm"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Block 2 */}
-                    <div className="space-y-1.5 p-2 bg-background rounded border">
-                      <label className="text-xs font-semibold text-primary">Work Week Block 2 (4 Days)</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-muted-foreground">Start Date</label>
-                          <input
-                            type="date"
-                            value={ptoStartDate2}
-                            onChange={(e) => setPtoStartDate2(e.target.value)}
-                            className="w-full h-8 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground shadow-sm"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-muted-foreground">End Date</label>
-                          <input
-                            type="date"
-                            value={ptoEndDate2}
-                            onChange={(e) => setPtoEndDate2(e.target.value)}
-                            className="w-full h-8 rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground shadow-sm"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <Button type="submit" className="w-full" disabled={submitSelection.isPending || !selectedShiftTypeId || !selectedPosition}>
-                Confirm & Lock Shift Selection
-              </Button>
-            </form>
-          ) : (
+          {/* Queue Status Banner for officers (No officer selector/form) */}
+          {!isAdminOrSupervisor && (
             <div className="p-3 bg-muted/40 rounded-lg border text-sm flex items-center justify-between">
               <div>
                 <span className="text-muted-foreground">Your Queue Position:</span>{" "}

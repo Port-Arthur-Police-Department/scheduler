@@ -119,6 +119,38 @@ const TheBookMobile = ({ userRole = 'officer', isAdminOrSupervisor = false, user
     }
   }, [shiftTypes, userCurrentShift, selectedShiftId]);
 
+  // Watch for localStorage changes from deep-link navigation
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      // Check for the-book-default-date (calendar month)
+      const savedDate = localStorage.getItem("the-book-default-date");
+      if (savedDate && e.key === "the-book-default-date") {
+        const parsed = parseISO(savedDate);
+        if (!isNaN(parsed.getTime())) {
+          console.log("📅 Mobile: Updating month from deep-link:", format(parsed, "MMM yyyy"));
+          setCurrentMonth(parsed);
+        }
+      }
+
+      // Check for the-book-default-view (weekly/monthly/vacation-list, etc)
+      const savedView = localStorage.getItem("the-book-default-view");
+      if (savedView && savedView !== activeView) {
+        console.log("📱 Mobile: Updating view from deep-link:", savedView);
+        setActiveView(savedView as any);
+      }
+
+      // Check for the-book-default-shift (selected shift)
+      const savedShift = localStorage.getItem("the-book-default-shift");
+      if (savedShift && savedShift !== selectedShiftId) {
+        console.log("📱 Mobile: Updating shift from deep-link:", savedShift);
+        setSelectedShiftId(savedShift);
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, [activeView, selectedShiftId]);
+
   // Setup mutations
   const mutationsResult = useWeeklyScheduleMutations(
     currentWeekStart,

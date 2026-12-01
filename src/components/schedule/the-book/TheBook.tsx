@@ -445,6 +445,38 @@ const TheBook = ({
     }
   }, [shiftTypes, userCurrentShift, selectedShiftId]);
 
+  // Watch for localStorage changes from deep-link navigation
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      // Check for the-book-default-date (calendar month)
+      const savedDate = localStorage.getItem("the-book-default-date");
+      if (savedDate && e.key === "the-book-default-date") {
+        const parsed = parseISO(savedDate);
+        if (!isNaN(parsed.getTime())) {
+          console.log("📅 Desktop: Updating month from deep-link:", format(parsed, "MMM yyyy"));
+          setCurrentMonth(parsed);
+        }
+      }
+
+      // Check for the-book-default-view (weekly/monthly)
+      const savedView = localStorage.getItem("the-book-default-view");
+      if (savedView && activeView !== savedView || (savedView === "monthly" && activeView !== "monthly" && e.key === "the-book-default-view")) {
+        console.log("📅 Desktop: Updating view from deep-link:", savedView);
+        setActiveView(savedView as TheBookView);
+      }
+
+      // Check for the-book-default-shift (selected shift)
+      const savedShift = localStorage.getItem("the-book-default-shift");
+      if (savedShift && selectedShiftId !== savedShift) {
+        console.log("📅 Desktop: Updating shift from deep-link:", savedShift);
+        setSelectedShiftId(savedShift);
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, [activeView, selectedShiftId]);
+
   // Fetch default assignments for all officers
   const { data: allDefaultAssignments } = useQuery({
     queryKey: ["all-default-assignments", selectedShiftId],

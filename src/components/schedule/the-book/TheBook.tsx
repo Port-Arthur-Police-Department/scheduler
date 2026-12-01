@@ -112,6 +112,29 @@ const TheBook = ({
     }
     return "";
   });
+
+  // Check localStorage on mount / tab activation to handle deep-linking from Dashboard
+  useEffect(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      setSelectedShiftId(savedShift);
+    }
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      if (!isNaN(parsed.getTime())) {
+        setCurrentMonth(parsed);
+        setCurrentWeekStart(startOfWeek(parsed, { weekStartsOn: 0 }));
+      }
+    }
+    const savedView = localStorage.getItem("the-book-default-view");
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      setActiveView(savedView as TheBookView);
+    }
+  }, []);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   // SIMPLIFIED Dialog states (like mobile)
@@ -444,6 +467,38 @@ const TheBook = ({
       // If userCurrentShift is "all" or undefined, don't auto-select
     }
   }, [shiftTypes, userCurrentShift, selectedShiftId]);
+
+  // Watch for localStorage changes from deep-link navigation
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      // Check for the-book-default-date (calendar month)
+      const savedDate = localStorage.getItem("the-book-default-date");
+      if (savedDate && e.key === "the-book-default-date") {
+        const parsed = parseISO(savedDate);
+        if (!isNaN(parsed.getTime())) {
+          console.log("📅 Desktop: Updating month from deep-link:", format(parsed, "MMM yyyy"));
+          setCurrentMonth(parsed);
+        }
+      }
+
+      // Check for the-book-default-view (weekly/monthly)
+      const savedView = localStorage.getItem("the-book-default-view");
+      if (savedView && activeView !== savedView || (savedView === "monthly" && activeView !== "monthly" && e.key === "the-book-default-view")) {
+        console.log("📅 Desktop: Updating view from deep-link:", savedView);
+        setActiveView(savedView as TheBookView);
+      }
+
+      // Check for the-book-default-shift (selected shift)
+      const savedShift = localStorage.getItem("the-book-default-shift");
+      if (savedShift && selectedShiftId !== savedShift) {
+        console.log("📅 Desktop: Updating shift from deep-link:", savedShift);
+        setSelectedShiftId(savedShift);
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, [activeView, selectedShiftId]);
 
   // Fetch default assignments for all officers
   const { data: allDefaultAssignments } = useQuery({
@@ -828,7 +883,7 @@ const TheBook = ({
               shiftInfo: {
                 scheduleId: exception.id,
                 scheduleType: "exception",
-                position: exception.position_name,
+                position: exception.position_name || getDefaultAssignmentForDay(officerId, dayOfWeek, dateStr)?.position_name || null,
                 unitNumber: exception.unit_number,
                 isOff: exception.is_off || false,
                 hasPTO: exception.is_off && !!exception.reason,
@@ -882,7 +937,7 @@ const TheBook = ({
               shiftInfo: {
                 scheduleId: recurring.id,
                 scheduleType: "recurring",
-                position: recurring.position_name,
+                position: recurring.position_name || getDefaultAssignmentForDay(officerId, dayOfWeek, dateStr)?.position_name || null,
                 unitNumber: recurring.unit_number,
                 isOff: false,
                 hasPTO: false,

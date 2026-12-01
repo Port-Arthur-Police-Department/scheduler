@@ -107,12 +107,69 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
               }
 
               if (shiftTypeId) {
+                // Fetch officer's recurring schedules from DB
+                const { data: recSchedules } = await supabase
+                  .from("recurring_schedules")
+                  .select("day_of_week")
+                  .eq("officer_id", tor.officer_id)
+                  .or(`end_date.is.null,end_date.gte.${tor.start_date}`);
+
+                let workDays: number[] = [];
+                if (recSchedules && recSchedules.length > 0 && recSchedules.length < 6) {
+                  workDays = recSchedules.map(s => s.day_of_week);
+                }
+
+                if (workDays.length === 0 && shiftTypeId) {
+                  const { data: officerQueue } = await supabase
+                    .from("shift_bidding_queue")
+                    .select("selected_position_name")
+                    .eq("officer_id", tor.officer_id)
+                    .order("selected_at", { ascending: false })
+                    .limit(1);
+
+                  const positionName = officerQueue?.[0]?.selected_position_name;
+                  if (positionName) {
+                    const { data: shiftPos } = await supabase
+                      .from("shift_type_allowed_positions")
+                      .select("recurring_days")
+                      .eq("shift_type_id", shiftTypeId)
+                      .eq("position_name", positionName)
+                      .maybeSingle();
+
+                    if (shiftPos?.recurring_days && Array.isArray(shiftPos.recurring_days) && shiftPos.recurring_days.length > 0 && shiftPos.recurring_days.length < 6) {
+                      workDays = shiftPos.recurring_days;
+                    }
+                  }
+                }
+
+                if (workDays.length === 0 && shiftTypeId) {
+                  const { data: shiftTypeData } = await supabase
+                    .from("shift_types")
+                    .select("recurring_days")
+                    .eq("id", shiftTypeId)
+                    .maybeSingle();
+
+                  if (shiftTypeData?.recurring_days && Array.isArray(shiftTypeData.recurring_days) && shiftTypeData.recurring_days.length > 0 && shiftTypeData.recurring_days.length < 6) {
+                    workDays = shiftTypeData.recurring_days;
+                  }
+                }
+
+                if (workDays.length === 0 || workDays.length >= 6) {
+                  workDays = [1, 2, 3, 4]; // Default 4-day work week (Mon-Thu)
+                }
+
                 const startDate = parseISO(tor.start_date);
                 const endDate = parseISO(tor.end_date);
                 const days = eachDayOfInterval({ start: startDate, end: endDate });
 
                 for (const day of days) {
+                  const dayOfWeek = day.getDay();
                   const dateStr = format(day, "yyyy-MM-dd");
+
+                  // Only include days that match the officer's scheduled working days
+                  if (!workDays.includes(dayOfWeek)) {
+                    continue; // Skip non-working days (weekends or off days)
+                  }
 
                   const { data: existingEx } = await supabase
                     .from("schedule_exceptions")

@@ -10,7 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
-import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, startOfMonth, endOfMonth, addMonths, subMonths, addDays } from "date-fns";
+import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, startOfMonth, endOfMonth, addMonths, subMonths, addDays, parseISO } from "date-fns";
 import { useWeeklyScheduleMutations } from "@/hooks/useWeeklyScheduleMutations";
 import { useUser } from "@/contexts/UserContext";
 import { auditLogger } from "@/lib/auditLogger";
@@ -60,6 +60,29 @@ const TheBookMobile = ({ userRole = 'officer', isAdminOrSupervisor = false, user
     }
     return new Date();
   });
+
+  // Check localStorage on mount / tab activation to handle deep-linking from Dashboard
+  useEffect(() => {
+    const savedShift = localStorage.getItem("the-book-default-shift");
+    if (savedShift) {
+      localStorage.removeItem("the-book-default-shift");
+      setSelectedShiftId(savedShift);
+    }
+    const savedDate = localStorage.getItem("the-book-default-date");
+    if (savedDate) {
+      localStorage.removeItem("the-book-default-date");
+      const parsed = parseISO(savedDate);
+      if (!isNaN(parsed.getTime())) {
+        setCurrentMonth(parsed);
+        setCurrentWeekStart(startOfWeek(parsed, { weekStartsOn: 0 }));
+      }
+    }
+    const savedView = localStorage.getItem("the-book-default-view");
+    if (savedView) {
+      localStorage.removeItem("the-book-default-view");
+      setActiveView(savedView as any);
+    }
+  }, []);
 
   // Dialog states
   const [ptoDialogOpen, setPtoDialogOpen] = useState(false);
@@ -118,6 +141,38 @@ const TheBookMobile = ({ userRole = 'officer', isAdminOrSupervisor = false, user
       // If userCurrentShift is "all" or undefined, don't auto-select
     }
   }, [shiftTypes, userCurrentShift, selectedShiftId]);
+
+  // Watch for localStorage changes from deep-link navigation
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      // Check for the-book-default-date (calendar month)
+      const savedDate = localStorage.getItem("the-book-default-date");
+      if (savedDate && e.key === "the-book-default-date") {
+        const parsed = parseISO(savedDate);
+        if (!isNaN(parsed.getTime())) {
+          console.log("📅 Mobile: Updating month from deep-link:", format(parsed, "MMM yyyy"));
+          setCurrentMonth(parsed);
+        }
+      }
+
+      // Check for the-book-default-view (weekly/monthly/vacation-list, etc)
+      const savedView = localStorage.getItem("the-book-default-view");
+      if (savedView && savedView !== activeView) {
+        console.log("📱 Mobile: Updating view from deep-link:", savedView);
+        setActiveView(savedView as any);
+      }
+
+      // Check for the-book-default-shift (selected shift)
+      const savedShift = localStorage.getItem("the-book-default-shift");
+      if (savedShift && savedShift !== selectedShiftId) {
+        console.log("📱 Mobile: Updating shift from deep-link:", savedShift);
+        setSelectedShiftId(savedShift);
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, [activeView, selectedShiftId]);
 
   // Setup mutations
   const mutationsResult = useWeeklyScheduleMutations(

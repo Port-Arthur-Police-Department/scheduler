@@ -367,13 +367,7 @@ export const WeeklyView: React.FC<ExtendedViewProps> = ({
           scheduleByDateAndOfficer[scheduleDay.date] = {};
         }
 
-        const regularOfficersForDay = scheduleDay.officers.filter((officer: any) => {
-          const isOvertime = officer?.shiftInfo?.is_extra_shift === true;
-          if (isOvertime) {
-            console.log(`Filtering out overtime officer: ${officer.officerName} on ${scheduleDay.date}`);
-          }
-          return !isOvertime;
-        });
+        const regularOfficersForDay = scheduleDay.officers || [];
 
         regularOfficersForDay.forEach((officer: any) => {
           if (!officer || !officer.officerId) {
@@ -683,38 +677,19 @@ export const WeeklyView: React.FC<ExtendedViewProps> = ({
 
   const supervisors = sortedOriginalOfficers.filter(officer => {
     const isSupervisor = isSupervisorByRank(officer);
-
-    // Only filter out if they have an overtime shift on a day
-    const hasOvertimeShifts = weekDays.some(({ dateStr }) => {
-      const dayOfficer = safeGetWeeklySchedule(officer, dateStr);
-      return dayOfficer?.shiftInfo?.is_extra_shift === true;
-    });
-
-    return isSupervisor && !hasOvertimeShifts;
+    return isSupervisor;
   });
 
   const regularOfficers = sortedOriginalOfficers.filter(officer => {
     const isNotSupervisor = !isSupervisorByRank(officer);
     const isNotPPO = officer.rank?.toLowerCase() !== 'probationary';
-
-    const hasOvertimeShifts = weekDays.some(({ dateStr }) => {
-      const dayOfficer = safeGetWeeklySchedule(officer, dateStr);
-      return dayOfficer?.shiftInfo?.is_extra_shift === true;
-    });
-
-    return isNotSupervisor && isNotPPO && !hasOvertimeShifts;
+    return isNotSupervisor && isNotPPO;
   });
 
   const ppos = sortedOriginalOfficers.filter(officer => {
     const isNotSupervisor = !isSupervisorByRank(officer);
     const isPPO = officer.rank?.toLowerCase() === 'probationary';
-
-    const hasOvertimeShifts = weekDays.some(({ dateStr }) => {
-      const dayOfficer = safeGetWeeklySchedule(officer, dateStr);
-      return dayOfficer?.shiftInfo?.is_extra_shift === true;
-    });
-
-    return isNotSupervisor && isPPO && !hasOvertimeShifts;
+    return isNotSupervisor && isPPO;
   });
 
   const getMinimumStaffing = (dayOfWeek: number) => {

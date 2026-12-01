@@ -439,16 +439,17 @@ export const useShiftBiddingMutations = () => {
         console.log(`Found ${existingSchedules.length} existing schedule(s) for officer ${queueItem.officer_id} on shift ${shiftTypeId}`);
       }
 
-      // Delete any duplicate or conflicting recurring schedules for this officer + shift type
-      // This avoids the unique constraint error when inserting new schedules
+      // Delete conflicting recurring schedules only for the specific days of week and overlapping date ranges
       const { error: deleteOldError } = await supabase
         .from("recurring_schedules")
         .delete()
         .eq("officer_id", queueItem.officer_id)
-        .eq("shift_type_id", shiftTypeId);
+        .in("day_of_week", recurringDays)
+        .lte("start_date", endDateStr)
+        .or(`end_date.is.null,end_date.gte.${startDateStr}`);
 
       if (deleteOldError) {
-        console.error("Error deleting old recurring schedules:", deleteOldError);
+        console.error("Error deleting old recurring schedules for these days:", deleteOldError);
       }
 
       // Check if officer has a default assignment set in their profile for this start date
@@ -462,7 +463,7 @@ export const useShiftBiddingMutations = () => {
         .limit(1);
 
       const activeDefaultAssignment = defaultAssignments && defaultAssignments.length > 0 ? defaultAssignments[0] : null;
-      const defaultPositionName = activeDefaultAssignment ? activeDefaultAssignment.position_name : null;
+      const defaultPositionName = activeDefaultAssignment ? activeDefaultAssignment.position_name : positionName;
       const defaultUnitNumber = activeDefaultAssignment ? activeDefaultAssignment.unit_number : null;
 
       const scheduleRecords = recurringDays.map((dayOfWeek: number) => ({

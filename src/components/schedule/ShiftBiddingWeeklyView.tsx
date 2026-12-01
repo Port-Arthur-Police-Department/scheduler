@@ -636,8 +636,11 @@ export const ShiftBiddingWeeklyView: React.FC<ShiftBiddingWeeklyViewProps> = ({ 
                   .filter((tr: any) => tr.officer_id === q.officer_id)
                   .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-                const tor1 = officerTor.find((tr: any) => tr.reason?.includes("Block 1") || tr.reason?.includes("Work Week Block 1")) || officerTor[0];
-                const tor2 = officerTor.find((tr: any) => (tr.reason?.includes("Block 2") || tr.reason?.includes("Work Week Block 2")) && tr !== tor1) || officerTor[1];
+                const block1Requests = officerTor.filter((tr: any) => tr.reason?.includes("Block 1") || tr.reason?.includes("Work Week Block 1"));
+                const block2Requests = officerTor.filter((tr: any) => tr.reason?.includes("Block 2") || tr.reason?.includes("Work Week Block 2"));
+
+                const tor1 = block1Requests[0] || officerTor[0];
+                const tor2 = block2Requests[0] || officerTor[1];
 
                 // Get scheduled days that fall within the vacation request
                 const getScheduledDaysInRange = (tor: any) => {

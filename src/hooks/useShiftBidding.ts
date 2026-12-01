@@ -439,6 +439,19 @@ export const useShiftBiddingMutations = () => {
         console.log(`Found ${existingSchedules.length} existing schedule(s) for officer ${queueItem.officer_id} on shift ${shiftTypeId}`);
       }
 
+      // Delete conflicting recurring schedules only for the specific days of week and overlapping date ranges
+      const { error: deleteOldError } = await supabase
+        .from("recurring_schedules")
+        .delete()
+        .eq("officer_id", queueItem.officer_id)
+        .in("day_of_week", recurringDays)
+        .lte("start_date", endDateStr)
+        .or(`end_date.is.null,end_date.gte.${startDateStr}`);
+
+      if (deleteOldError) {
+        console.error("Error deleting old recurring schedules for these days:", deleteOldError);
+      }
+
       // Check if officer has a default assignment set in their profile for this start date
       const { data: defaultAssignments } = await supabase
         .from("officer_default_assignments")
@@ -464,10 +477,9 @@ export const useShiftBiddingMutations = () => {
         week_offset: null, // Every week
       }));
 
-      // Upsert recurring schedules to avoid duplicate key violations (error 23505) and update in place
       const { error: scheduleInsertError } = await supabase
         .from("recurring_schedules")
-        .upsert(scheduleRecords, { onConflict: 'officer_id,shift_type_id,day_of_week' });
+        .insert(scheduleRecords);
 
       if (scheduleInsertError) {
         console.error("❌ Error inserting recurring schedules from shift bidding:", scheduleInsertError);

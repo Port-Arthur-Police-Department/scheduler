@@ -107,25 +107,38 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
               }
 
               if (shiftTypeId) {
-                // Fetch officer's position or shift type recurring days
-                const { data: officerQueue } = await supabase
-                  .from("shift_bidding_queue")
-                  .select("selected_shift_type_id, selected_position_name")
+                // Fetch officer's recurring schedules from DB
+                const { data: recSchedules } = await supabase
+                  .from("recurring_schedules")
+                  .select("day_of_week")
                   .eq("officer_id", tor.officer_id)
-                  .maybeSingle();
+                  .or(`end_date.is.null,end_date.gte.${tor.start_date}`);
 
                 let workDays: number[] = [];
+                if (recSchedules && recSchedules.length > 0 && recSchedules.length < 6) {
+                  workDays = recSchedules.map(s => s.day_of_week);
+                }
 
-                if (officerQueue?.selected_position_name && shiftTypeId) {
-                  const { data: shiftPos } = await supabase
-                    .from("shift_type_allowed_positions")
-                    .select("recurring_days")
-                    .eq("shift_type_id", shiftTypeId)
-                    .eq("position_name", officerQueue.selected_position_name)
-                    .maybeSingle();
+                if (workDays.length === 0 && shiftTypeId) {
+                  const { data: officerQueue } = await supabase
+                    .from("shift_bidding_queue")
+                    .select("selected_position_name")
+                    .eq("officer_id", tor.officer_id)
+                    .order("selected_at", { ascending: false })
+                    .limit(1);
 
-                  if (shiftPos?.recurring_days && Array.isArray(shiftPos.recurring_days) && shiftPos.recurring_days.length > 0) {
-                    workDays = shiftPos.recurring_days;
+                  const positionName = officerQueue?.[0]?.selected_position_name;
+                  if (positionName) {
+                    const { data: shiftPos } = await supabase
+                      .from("shift_type_allowed_positions")
+                      .select("recurring_days")
+                      .eq("shift_type_id", shiftTypeId)
+                      .eq("position_name", positionName)
+                      .maybeSingle();
+
+                    if (shiftPos?.recurring_days && Array.isArray(shiftPos.recurring_days) && shiftPos.recurring_days.length > 0 && shiftPos.recurring_days.length < 6) {
+                      workDays = shiftPos.recurring_days;
+                    }
                   }
                 }
 
@@ -136,7 +149,7 @@ export const TimeOffRequests = ({ userId, isAdminOrSupervisor }: TimeOffRequests
                     .eq("id", shiftTypeId)
                     .maybeSingle();
 
-                  if (shiftTypeData?.recurring_days && Array.isArray(shiftTypeData.recurring_days) && shiftTypeData.recurring_days.length > 0) {
+                  if (shiftTypeData?.recurring_days && Array.isArray(shiftTypeData.recurring_days) && shiftTypeData.recurring_days.length > 0 && shiftTypeData.recurring_days.length < 6) {
                     workDays = shiftTypeData.recurring_days;
                   }
                 }

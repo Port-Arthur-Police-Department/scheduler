@@ -301,6 +301,17 @@ export const OfficerScheduleManager = ({ officer, open, onOpenChange }: OfficerS
       console.log("📅 Total schedules to insert:", schedules.length);
       console.log("📅 Sample schedule:", schedules[0]);
 
+      // Delete conflicting overlapping recurring schedules for the selected days before inserting to prevent duplicate key error 23505
+      for (const day of data.days) {
+        await supabase
+          .from("recurring_schedules")
+          .delete()
+          .eq("officer_id", officer.id)
+          .eq("day_of_week", day)
+          .lte("start_date", data.end || '9999-12-31')
+          .or(`end_date.is.null,end_date.gte.${data.start}`);
+      }
+
       // Insert all schedules
       const { data: insertedSchedules, error } = await supabase
         .from("recurring_schedules")

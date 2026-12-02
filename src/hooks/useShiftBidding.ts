@@ -322,19 +322,29 @@ export const useShiftBiddingMutations = () => {
 
       if (roundError || !round) throw new Error("Bidding round not found");
 
-      // 1.5. Check if this position has already been claimed by another officer in the same round
-      const { data: existingClaims, error: claimCheckError } = await supabase
-        .from("shift_bidding_queue")
-        .select("id")
-        .eq("round_id", roundId)
-        .eq("selected_shift_type_id", shiftTypeId)
-        .eq("selected_position_name", positionName)
-        .neq("id", queueItemId)
-        .limit(1);
+      const { data: shiftTypeObj } = await supabase
+        .from("shift_types")
+        .select("name")
+        .eq("id", shiftTypeId)
+        .single();
 
-      if (claimCheckError) throw claimCheckError;
-      if (existingClaims && existingClaims.length > 0) {
-        throw new Error("This position has already been claimed by another officer. Please choose a different position.");
+      const isNightShift = shiftTypeObj?.name?.toLowerCase().includes('night') || false;
+
+      // 1.5. Check if this position has already been claimed by another officer in the same round (skipped for night shift)
+      if (!isNightShift) {
+        const { data: existingClaims, error: claimCheckError } = await supabase
+          .from("shift_bidding_queue")
+          .select("id")
+          .eq("round_id", roundId)
+          .eq("selected_shift_type_id", shiftTypeId)
+          .eq("selected_position_name", positionName)
+          .neq("id", queueItemId)
+          .limit(1);
+
+        if (claimCheckError) throw claimCheckError;
+        if (existingClaims && existingClaims.length > 0) {
+          throw new Error("This position has already been claimed by another officer. Please choose a different position.");
+        }
       }
 
       // 2. Update queue item with selection
@@ -342,7 +352,7 @@ export const useShiftBiddingMutations = () => {
         .from("shift_bidding_queue")
         .update({
           selected_shift_type_id: shiftTypeId,
-          selected_position_name: positionName,
+          selected_position_name: isNightShift ? null : positionName,
           status: 'completed',
           selected_at: new Date().toISOString(),
         })
@@ -463,8 +473,8 @@ export const useShiftBiddingMutations = () => {
         .limit(1);
 
       const activeDefaultAssignment = defaultAssignments && defaultAssignments.length > 0 ? defaultAssignments[0] : null;
-      const defaultPositionName = activeDefaultAssignment ? activeDefaultAssignment.position_name : positionName;
-      const defaultUnitNumber = activeDefaultAssignment ? activeDefaultAssignment.unit_number : null;
+      const defaultPositionName = isNightShift ? null : (activeDefaultAssignment ? activeDefaultAssignment.position_name : positionName);
+      const defaultUnitNumber = isNightShift ? null : (activeDefaultAssignment ? activeDefaultAssignment.unit_number : null);
 
       const scheduleRecords = recurringDays.map((dayOfWeek: number) => ({
         officer_id: queueItem.officer_id,

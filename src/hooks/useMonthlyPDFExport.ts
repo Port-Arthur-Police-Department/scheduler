@@ -1,11 +1,11 @@
 // src/hooks/useMonthlyPDFExport.ts - UPDATED WITH CUSTOMIZABLE COLORS
-import { 
-  format, 
-  startOfMonth, 
-  endOfMonth, 
-  eachDayOfInterval, 
-  addDays, 
-  isSameMonth, 
+import {
+  format,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+  addDays,
+  isSameMonth,
   parseISO,
   isSameDay,
   eachMonthOfInterval,
@@ -14,12 +14,14 @@ import {
 import { getLastName } from "@/utils/scheduleUtils";
 import { RANK_ORDER } from "@/constants/positions";
 import { useColorSettings } from "@/hooks/useColorSettings";
+import { supabase } from "@/integrations/supabase/client";
 
 interface MonthlyExportOptions {
   startDate: Date | string;
   endDate: Date | string;
   shiftName: string;
   scheduleData: any[];
+  cityHolidays?: any[];
 }
 
 export const useMonthlyPDFExport = () => {
@@ -29,10 +31,26 @@ export const useMonthlyPDFExport = () => {
     startDate,
     endDate,
     shiftName,
-    scheduleData
+    scheduleData,
+    cityHolidays: providedCityHolidays
   }: MonthlyExportOptions) => {
     try {
       const { default: jsPDF } = await import("jspdf");
+
+      let cityHolidays = providedCityHolidays;
+      if (!cityHolidays) {
+        try {
+          const { data: settingsData } = await supabase
+            .from('website_settings')
+            .select('city_holidays')
+            .single();
+          if (settingsData?.city_holidays) {
+            cityHolidays = settingsData.city_holidays;
+          }
+        } catch (err) {
+          console.error("Error fetching city holidays:", err);
+        }
+      }
       
       const pdf = new jsPDF("landscape", "mm", "a4");
       const pageWidth = pdf.internal.pageSize.getWidth();

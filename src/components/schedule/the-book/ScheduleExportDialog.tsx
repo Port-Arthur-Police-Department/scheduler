@@ -232,14 +232,28 @@ export const ScheduleExportDialog: React.FC<ScheduleExportDialogProps> = ({
         console.log("📋 Weekly export options:", exportOptions);
         result = await exportWeeklyPDF(exportOptions);
       } else if (activeView === "monthly") {
+        let cityHolidays = [];
+        try {
+          const { data: settingsData } = await supabase
+            .from('website_settings')
+            .select('city_holidays')
+            .single();
+          if (settingsData?.city_holidays) {
+            cityHolidays = settingsData.city_holidays;
+          }
+        } catch (e) {
+          console.error("Error fetching city holidays:", e);
+        }
+
         const exportOptions = {
           startDate: dateRange.from,
           endDate: dateRange.to,
           shiftName: shiftName,
           scheduleData: exportScheduleData.dailySchedules,
-          colorSettings: pdfColorSettings
+          colorSettings: pdfColorSettings,
+          cityHolidays: cityHolidays
         };
-        
+
         console.log("📋 Monthly export options:", exportOptions);
         result = await exportMonthlyPDF(exportOptions);
       } else {

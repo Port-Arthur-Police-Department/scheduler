@@ -2,6 +2,7 @@
 import { format, startOfWeek, addDays, addWeeks, parseISO, isSameDay, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, eachMonthOfInterval, isValid } from "date-fns";
 import { getLastName } from "@/utils/scheduleUtils";
 import { RANK_ORDER, PREDEFINED_POSITIONS } from "@/constants/positions";
+import { supabase } from "@/integrations/supabase/client";
 
 // Default fallback colors
 const FALLBACK_COLORS = {
@@ -32,6 +33,7 @@ interface MonthlyExportOptions {
   shiftName: string;
   scheduleData: any[];
   colorSettings?: any;
+  cityHolidays?: any[];
 }
 
 interface OfficerWeeklyData {
@@ -547,10 +549,26 @@ const getCellDisplay = (officer: any) => {
 
 export const exportMonthlyPDF = async (options: MonthlyExportOptions) => {
   const { startDate, endDate, shiftName, scheduleData, colorSettings } = options;
-  
+
   try {
     const { default: jsPDF } = await import("jspdf");
     const pdfColors = processColorSettings(colorSettings);
+
+    // Get city holidays if not provided
+    let cityHolidays = options.cityHolidays;
+    if (!cityHolidays) {
+      try {
+        const { data: settingsData } = await supabase
+          .from('website_settings')
+          .select('city_holidays')
+          .single();
+        if (settingsData?.city_holidays) {
+          cityHolidays = settingsData.city_holidays;
+        }
+      } catch (err) {
+        console.error("Error fetching city holidays for PDF export:", err);
+      }
+    }
 
     const pdf = new jsPDF("landscape", "mm", "a4");
     const pageWidth = pdf.internal.pageSize.getWidth();
@@ -706,13 +724,35 @@ export const exportMonthlyPDF = async (options: MonthlyExportOptions) => {
         }
         pdf.text(format(day, "d"), xPos + 2, yPos + 5);
 
-        // Show PTO information for days in the selected range and current month
+        // Show PTO information and City Holidays for days in the selected range and current month
         if (isCurrentMonthDay && isInSelectedRange) {
           const daySchedule = scheduleData?.find(s => s.date === dateStr);
-          
+          const dayCityHolidays = cityHolidays?.filter((h: any) => h.date === dateStr) || [];
+
+          let listY = yPos + 6;
+
+          // Render city holidays / special events
+          if (dayCityHolidays.length > 0) {
+            dayCityHolidays.forEach((holiday: any) => {
+              pdf.setFillColor(243, 229, 245); // light purple background
+              pdf.rect(xPos + 2, listY, cellWidth - 4, 3.5, "F");
+              pdf.setDrawColor(186, 85, 211); // purple border
+              pdf.rect(xPos + 2, listY, cellWidth - 4, 3.5, "S");
+
+              pdf.setTextColor(102, 51, 153); // purple text
+              pdf.setFontSize(6);
+              pdf.setFont("helvetica", "bold");
+              const title = holiday.title || holiday.name || "Holiday";
+              const shortTitle = title.length > 22 ? title.substring(0, 22) + "..." : title;
+              pdf.text(`🎉 ${shortTitle}`, xPos + 3, listY + 2.4);
+
+              listY += 4;
+            });
+          }
+
           // Get ONLY Holiday and Vacation PTO officers for this day - UPDATED FILTER
-          const ptoOfficers = daySchedule?.officers?.filter((officer: any) => 
-            officer.shiftInfo?.hasPTO && 
+          const ptoOfficers = daySchedule?.officers?.filter((officer: any) =>
+            officer.shiftInfo?.hasPTO &&
             officer.shiftInfo?.ptoData?.isFullShift &&
             (officer.shiftInfo?.ptoData?.ptoType?.toLowerCase().includes('holiday') ||
              officer.shiftInfo?.ptoData?.ptoType?.toLowerCase().includes('vacation'))
@@ -720,24 +760,26 @@ export const exportMonthlyPDF = async (options: MonthlyExportOptions) => {
 
           // Show PTO badge if there are any Holiday/Vacation PTO officers - UPDATED TEXT
           if (ptoOfficers.length > 0) {
-            let badgeY = yPos + 10;
+            let badgeY = listY;
             pdf.setFontSize(7);
             pdf.setFont("helvetica", "bold");
-            
+
             // PTO badge - UPDATED TEXT
             pdf.setFillColor(144, 238, 144);
             pdf.roundedRect(xPos + cellWidth - 20, badgeY, 18, 4, 1, 1, "F");
             pdf.setTextColor(0, 100, 0);
             pdf.text(`H/V: ${ptoOfficers.length}`, xPos + cellWidth - 11, badgeY + 3, { align: "center" });
+
+            listY += 5;
           }
 
           // PTO officers list by NAME with customizable color coding and rank badges
-          let listY = yPos + 15;
           pdf.setFontSize(6);
           pdf.setFont("helvetica", "normal");
-          
+
           // Calculate how many officers we can fit in the cell
-          const maxOfficersToShow = Math.floor((cellHeight - 15) / 3);
+          const remainingHeight = (yPos + cellHeight) - listY - 2;
+          const maxOfficersToShow = Math.max(0, Math.floor(remainingHeight / 3));
           const officersToShow = ptoOfficers.slice(0, maxOfficersToShow);
           
           officersToShow.forEach((officer: any, index: number) => {

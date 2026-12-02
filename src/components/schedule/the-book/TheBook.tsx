@@ -170,13 +170,17 @@ const TheBook = ({
       const { data: { session } } = await supabase.auth.getSession();
       const currentUserId = session?.user?.id;
 
+      // FIX: use maybeSingle() so a missing row returns null instead of a 406
       const { data: tor, error: torError } = await supabase
         .from("time_off_requests")
         .select("officer_id, pto_type, start_date, end_date")
         .eq("id", requestId)
-        .single();
+        .maybeSingle();
 
-      if (torError || !tor) throw new Error("Time off request not found");
+      if (torError || !tor) {
+        console.error("Time off request lookup failed for ID:", requestId, torError);
+        throw new Error("Time off request not found (the ID may belong to a schedule exception, not a request)");
+      }
 
       const { error: updateError } = await supabase
         .from("time_off_requests")
@@ -350,7 +354,7 @@ const TheBook = ({
                     .select("id")
                     .eq("round_id", roundId)
                     .eq("turn_index", nextTurnIndex)
-                    .single();
+                    .maybeSingle();
 
                   if (nextOfficer) {
                     await supabase
@@ -382,6 +386,7 @@ const TheBook = ({
 
       queryClient.invalidateQueries({ queryKey: ["schedule-data"] });
       queryClient.invalidateQueries({ queryKey: ["time-off-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["bidding_queue_time_off_requests"] });
       queryClient.invalidateQueries({ queryKey: ["shift_bidding_queue"] });
       queryClient.invalidateQueries({ queryKey: ["shift_bidding_rounds"] });
 
@@ -690,6 +695,8 @@ const TheBook = ({
                   if (!existingEx) {
                     mutableExceptions.push({
                       id: req.id,
+                      // FIX: carry the real time_off_requests ID separately from the exception ID
+                      timeOffRequestId: req.id,
                       officer_id: req.officer_id,
                       date: dateStr,
                       shift_type_id: selectedShiftId,
@@ -700,6 +707,8 @@ const TheBook = ({
                     });
                   } else if (existingEx.is_off) {
                     existingEx.isPending = true;
+                    // FIX: existingEx.id is a schedule_exceptions ID, so remember the request's ID here
+                    existingEx.timeOffRequestId = req.id;
                   }
                 }
               }
@@ -892,7 +901,9 @@ const TheBook = ({
                   isFullShift: !exception.custom_start_time && !exception.custom_end_time,
                   startTime: exception.custom_start_time,
                   endTime: exception.custom_end_time,
-                  isPending: exception.isPending || false
+                  isPending: exception.isPending || false,
+                  // FIX: the real time_off_requests ID, used by MonthlyView's review click
+                  timeOffRequestId: exception.timeOffRequestId
                 } : undefined,
                 reason: exception.reason,
                 is_extra_shift: exception.is_extra_shift || false,

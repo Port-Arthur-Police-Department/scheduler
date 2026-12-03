@@ -640,6 +640,7 @@ const TheBook = ({
             )
           `)
           .eq("shift_type_id", selectedShiftId)
+          .lte("start_date", endStr)
           .or(`end_date.is.null,end_date.gte.${startStr}`);
 
         if (recurringError) throw recurringError;

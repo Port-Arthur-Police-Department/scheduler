@@ -70,6 +70,7 @@ export const ScheduleExportDialog: React.FC<ScheduleExportDialogProps> = ({
           )
         `)
         .eq("shift_type_id", selectedShiftId)
+        .lte("start_date", format(dateRange.to, "yyyy-MM-dd"))
         .or(`end_date.is.null,end_date.gte.${format(dateRange.from, "yyyy-MM-dd")}`);
 
       if (recurringError) {
